@@ -1,0 +1,17 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --background: #ffffff;
+  --foreground: #111111;
+}
+
+body {
+  background-color: #ffffff;
+  color: #111111;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}

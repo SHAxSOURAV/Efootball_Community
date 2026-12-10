@@ -1,0 +1,42 @@
+# Secrets & Environment
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.cert
+*.crt
+*.p12
+*.p8
+*.pkcs12
+*.pfx
+*credential*
+*secret*
+*.service-account.json
+serviceAccountKey.json
+
+# Node & Next.js
+node_modules/
+.next/
+out/
+build/
+dist/
+.turbo/
+*.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# Docs, Agent Rules & IDEs
+docs/
+AGENTS.md
+GEMINI.md
+CODE_REVIEW.md
+architecture.md
+.agents/
+.antigravity/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
