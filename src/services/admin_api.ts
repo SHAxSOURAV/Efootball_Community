@@ -6,6 +6,8 @@ import {
   AdminChatMessageItem,
   AdminChatMessagesData,
   AdminChartsStats,
+  AdminNotificationListMeta,
+  AdminNotificationRecord,
   AdminOverviewStats,
   AdminPostRecord,
   AdminProfile,
@@ -911,6 +913,49 @@ export const adminChatService = {
   getUploadSignature: async () => {
     const res = await adminClient.post<ApiResponse<Record<string, unknown>>>(
       "/chat/upload-signature"
+    );
+    return res.data;
+  },
+};
+
+export const adminNotificationService = {
+  list: async (page = 1, limit = 20) => {
+    const res = await adminClient.get<{
+      statusCode: number;
+      success: boolean;
+      message?: string;
+      meta: AdminNotificationListMeta;
+      data: AdminNotificationRecord[];
+    }>("/notification/get-all-notifications", {
+      params: { page, limit, sort: "-createdAt" },
+    });
+    return res.data;
+  },
+
+  unreadCount: async () => {
+    const res = await adminClient.get<ApiResponse<{ unreadCount: number }>>(
+      "/notification/unread-count"
+    );
+    return res.data;
+  },
+
+  markAsRead: async (notificationId: string) => {
+    const res = await adminClient.patch<
+      ApiResponse<{ matchedCount: number; modifiedCount: number }>
+    >("/notification/mark-as-read", { notificationId });
+    return res.data;
+  },
+
+  markAllAsRead: async () => {
+    const res = await adminClient.patch<
+      ApiResponse<{ matchedCount: number; modifiedCount: number }>
+    >("/notification/mark-all-as-read");
+    return res.data;
+  },
+
+  clearAll: async () => {
+    const res = await adminClient.delete<ApiResponse<{ deletedCount: number }>>(
+      "/notification/clear-all"
     );
     return res.data;
   },

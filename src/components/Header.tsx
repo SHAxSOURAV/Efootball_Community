@@ -11,6 +11,7 @@ import {
   Menu,
   UserCog,
 } from "lucide-react";
+import { AdminNotifications } from "@/components/AdminNotifications";
 import { adminAuthService, adminStatsService } from "@/services/admin_api";
 import { useAdminAuthStore } from "@/store/authStore";
 
@@ -128,6 +129,7 @@ export function Header({ onOpenMobileMenu }: HeaderProps) {
       </div>
 
       <div className="flex items-center gap-3">
+        <AdminNotifications />
         {role ? (
           <span className="hidden sm:inline-flex px-3 py-1 rounded-full bg-surface text-xs font-semibold text-ink-secondary">
             {role}

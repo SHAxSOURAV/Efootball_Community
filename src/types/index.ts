@@ -649,3 +649,32 @@ export interface AdminChatMessagesData {
     totalPage: number;
   };
 }
+
+export interface AdminNotificationRecord {
+  _id?: string;
+  id?: string;
+  title: string;
+  message: string;
+  type: string;
+  data?: {
+    type?: string;
+    requestId?: string;
+    trxId?: string;
+    existingRequestId?: string;
+    existingStatus?: string;
+    [key: string]: unknown;
+  };
+  link?: string | null;
+  image?: string | null;
+  isRead: boolean;
+  readAt?: string | null;
+  createdAt: string;
+}
+
+export interface AdminNotificationListMeta {
+  page: number;
+  limit: number;
+  total: number;
+  totalPage: number;
+  unreadCount: number;
+}
