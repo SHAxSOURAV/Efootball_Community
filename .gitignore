@@ -1,0 +1,55 @@
+# Secrets & Environment
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.cert
+*.crt
+*.p12
+*.p8
+*.pkcs12
+*.pfx
+*credential*
+*secret*
+*.service-account.json
+serviceAccountKey.json
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.venv/
+venv/
+env/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Runtime & Uploads
+logs/
+*.log
+*.pid
+uploads/
+storage/
+media/
+
+# Docs, Agent Rules & IDEs
+docs/
+AGENTS.md
+GEMINI.md
+CODE_REVIEW.md
+architecture.md
+.agents/
+.antigravity/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
