@@ -1,6 +1,4 @@
 # Secrets & Environment
-.env
-.env.*
 !.env.example
 *.key
 *.pem
@@ -49,7 +47,8 @@ CODE_REVIEW.md
 architecture.md
 .agents/
 .antigravity/
-.vscode/
 .idea/
 .DS_Store
 Thumbs.db
+config.bat
+node_modules

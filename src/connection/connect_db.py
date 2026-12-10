@@ -141,6 +141,12 @@ async def connect_db() -> None:
             if config.database_name
             else client.get_default_database()
         )
+        # Drop legacy sparse-unique referralCode index so Beanie builds the partial unique index cleanly
+        if "auths" in await db.list_collection_names():
+            auth_indexes = await db["auths"].index_information()
+            ref_idx = auth_indexes.get("referralCode_1")
+            if ref_idx and "partialFilterExpression" not in ref_idx:
+                await db["auths"].drop_index("referralCode_1")
         await init_beanie(database=db, document_models=DOCUMENT_MODELS)
         print(
             f"DB connection successful! [{db.name}] at {datetime.now().strftime('%c')}"

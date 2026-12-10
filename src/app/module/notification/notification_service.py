@@ -119,11 +119,17 @@ async def mark_as_read(
     if payload.get("markAll"):
         filter_query["isRead"] = False
     elif payload.get("notificationIds"):
-        filter_query["_id"] = {
-            "$in": [ObjectId(str(nid)) for nid in payload["notificationIds"]]
-        }
+        valid_oids: list[ObjectId] = []
+        for nid in payload["notificationIds"]:
+            if not ObjectId.is_valid(str(nid)):
+                raise ApiError(status.BAD_REQUEST, "Invalid notification ID")
+            valid_oids.append(ObjectId(str(nid)))
+        filter_query["_id"] = {"$in": valid_oids}
     elif payload.get("notificationId"):
-        filter_query["_id"] = ObjectId(str(payload["notificationId"]))
+        raw_id = str(payload["notificationId"])
+        if not ObjectId.is_valid(raw_id):
+            raise ApiError(status.BAD_REQUEST, "Invalid notification ID")
+        filter_query["_id"] = ObjectId(raw_id)
 
     result = await model.get_pymongo_collection().update_many(
         filter_query,

@@ -70,7 +70,11 @@ class Auth(TimestampedDocument):
         indexes = [
             pymongo.IndexModel([("email", pymongo.ASCENDING)], unique=True),
             pymongo.IndexModel([("canonicalEmail", pymongo.ASCENDING)], sparse=True),
-            pymongo.IndexModel([("referralCode", pymongo.ASCENDING)], unique=True, sparse=True),
+            pymongo.IndexModel(
+                [("referralCode", pymongo.ASCENDING)],
+                unique=True,
+                partialFilterExpression={"referralCode": {"$type": "string"}},
+            ),
             pymongo.IndexModel([("signupDeviceId", pymongo.ASCENDING)], sparse=True),
             pymongo.IndexModel([("status", pymongo.ASCENDING)]),
             pymongo.IndexModel([("isBlocked", pymongo.ASCENDING)]),

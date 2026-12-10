@@ -341,11 +341,41 @@ async def submit_topup(
                 f"You already have {MAX_PENDING_TOPUPS_PER_USER} pending top-up requests. Please wait for admin review.",
             )
 
-        dup_trx = await req_col.find_one({"trxId": trx_id}, {"_id": 1})
+        dup_trx = await req_col.find_one(
+            {"trxId": trx_id},
+            {"_id": 1, "authId": 1, "status": 1, "userName": 1},
+        )
         if dup_trx:
+            is_other_user = str(dup_trx.get("authId") or "") != str(auth_oid)
+            if is_other_user:
+                attempted_by = profile.get("name") or "Player"
+                existing_owner = dup_trx.get("userName") or "another user"
+                existing_status = dup_trx.get("status") or "UNKNOWN"
+                fire_and_forget(
+                    post_notification(
+                        title="Duplicate bKash TrxID Attempt",
+                        message=(
+                            f"{attempted_by} tried to reuse TrxID {trx_id} "
+                            f"(already submitted by {existing_owner} · {existing_status})."
+                        ),
+                        to_id=None,
+                        notification_type=EnumNotificationType.PAYMENT,
+                        data={
+                            "type": "coin_topup_duplicate_trx",
+                            "trxId": trx_id,
+                            "existingRequestId": str(dup_trx["_id"]),
+                            "existingStatus": existing_status,
+                        },
+                    )
+                )
+                raise ApiError(
+                    status.CONFLICT,
+                    "This bKash TrxID has already been used by another account",
+                )
+            existing_status = str(dup_trx.get("status") or "PENDING")
             raise ApiError(
                 status.CONFLICT,
-                "This bKash TrxID has already been submitted",
+                f"This bKash TrxID has already been submitted ({existing_status})",
             )
 
         now = utcnow()

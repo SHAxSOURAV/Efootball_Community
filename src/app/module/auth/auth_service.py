@@ -176,13 +176,27 @@ async def registration_account(
     )
     try:
         await auth.insert()
-    except DuplicateKeyError:
+    except DuplicateKeyError as exc:
         existing = await Auth.get_pymongo_collection().find_one(
             {"email": email},
             {"_id": 1, "isActive": 1, "isDeleted": 1},
         )
-        is_active = bool(existing and existing.get("isActive"))
-        if existing and not is_active and not existing.get("isDeleted"):
+        if not existing:
+            error_logger.error(
+                f"Unexpected DuplicateKeyError during registration for {email}: {exc}"
+            )
+            raise ApiError(
+                status.CONFLICT,
+                "Registration conflict occurred. Please try again.",
+            ) from exc
+
+        is_active = bool(existing.get("isActive"))
+        if existing.get("isDeleted"):
+            return {
+                "isActive": is_active,
+                "message": "This account is deactivated. Sign in to restore your account.",
+            }
+        if not is_active:
             # Do not overwrite existing password prior to OTP verification (anti-hijack)
             await Auth.get_pymongo_collection().update_one(
                 {"_id": existing["_id"]},

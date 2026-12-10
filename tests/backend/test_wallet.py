@@ -1057,3 +1057,88 @@ async def test_update_config_blocks_non_super_admin_stale_jwt_and_wrong_password
             statuses.append(resp.status_code)
         assert statuses[:5] == [403, 403, 403, 403, 403]
         assert statuses[5] == 429
+
+
+@pytest.mark.asyncio
+async def test_submit_topup_blocks_duplicate_trx_across_users_and_notifies_admin() -> None:
+    """Reusing another user's TrxID raises 409 Conflict and dispatches an admin alert."""
+    auth_oid = ObjectId()
+    other_auth_oid = ObjectId()
+    user_oid = ObjectId()
+
+    req_col = MagicMock()
+    req_col.count_documents = AsyncMock(return_value=0)
+    req_col.find_one = AsyncMock(
+        side_effect=[
+            None,  # idempotencyKey lookup
+            {
+                "_id": ObjectId(),
+                "authId": other_auth_oid,
+                "status": "APPROVED",
+                "userName": "FirstPlayer",
+            },  # trxId lookup
+        ]
+    )
+
+    class _DummyLock:
+        async def __aenter__(self):
+            return None
+
+        async def __aexit__(self, *args):
+            return None
+
+    posted_notifications: list[dict] = []
+
+    def _capture_notification(**kwargs):
+        posted_notifications.append(kwargs)
+        coro = AsyncMock()()
+        return coro
+
+    with (
+        patch(
+            "src.app.module.wallet.wallet_service._resolve_profile",
+            new=AsyncMock(return_value={"_id": user_oid, "authId": auth_oid, "name": "SecondPlayer"}),
+        ),
+        patch(
+            "src.app.module.wallet.wallet_service.get_active_coin_ban",
+            new=AsyncMock(return_value=None),
+        ),
+        patch(
+            "src.app.module.wallet.wallet_service.TopUpRequest.get_pymongo_collection",
+            return_value=req_col,
+        ),
+        patch(
+            "src.app.module.wallet.wallet_service.distributed_lock",
+            return_value=_DummyLock(),
+        ),
+        patch(
+            "src.app.module.wallet.wallet_service.expire_stale_topups",
+            new=AsyncMock(return_value=0),
+        ),
+        patch(
+            "src.app.module.wallet.wallet_service.post_notification",
+            new=MagicMock(side_effect=_capture_notification),
+        ),
+        patch(
+            "src.app.module.wallet.wallet_service.fire_and_forget",
+            side_effect=lambda coro: coro.close(),
+        ),
+    ):
+        with pytest.raises(ApiError) as exc_info:
+            await WalletService.submit_topup(
+                {"authId": str(auth_oid), "role": EnumUserRole.USER},  # type: ignore[arg-type]
+                {
+                    "senderNumber": "01712345678",
+                    "trxId": "DUPTRX12345",
+                    "amountBdt": 100,
+                    "deviceId": "android-device-2",
+                    "idempotencyKey": "idem-dup-222",
+                },
+                "103.4.5.6",
+            )
+        assert exc_info.value.status_code == 409
+        assert "another account" in exc_info.value.message
+        assert len(posted_notifications) == 1
+        assert posted_notifications[0]["to_id"] is None
+        assert posted_notifications[0]["data"]["type"] == "coin_topup_duplicate_trx"
+        assert posted_notifications[0]["data"]["trxId"] == "DUPTRX12345"

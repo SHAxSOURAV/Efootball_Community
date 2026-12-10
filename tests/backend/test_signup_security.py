@@ -294,3 +294,72 @@ def test_email_templates_use_efootball_branding_and_escape_html() -> None:
         {"name": "Sadim", "action": "BAN", "reason": "Spam"}
     )
     assert "Account Banned" in status_html and "Spam" in status_html
+
+
+def test_auth_referral_code_index_uses_partial_filter_not_sparse() -> None:
+    """Nullable referralCode unique index must use partialFilterExpression so null values don't collide."""
+    from src.app.module.auth.auth_model import Auth
+
+    ref_idx = next(
+        idx
+        for idx in Auth.Settings.indexes
+        if idx.document["key"].get("referralCode") == 1
+    )
+    assert ref_idx.document.get("unique") is True
+    assert ref_idx.document.get("sparse") is not True
+    assert ref_idx.document.get("partialFilterExpression") == {
+        "referralCode": {"$type": "string"}
+    }
+
+
+@pytest.mark.asyncio
+async def test_registration_non_email_duplicate_key_raises_conflict(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """DuplicateKeyError when email does not exist must raise 409 instead of claiming account is active."""
+    from pymongo.errors import DuplicateKeyError
+
+    from src.error.api_error import ApiError
+
+    class FakeAuth:
+        def __init__(self, **_kwargs: object) -> None:
+            self.id = "auth_dup"
+
+        async def insert(self) -> None:
+            raise DuplicateKeyError("E11000 dup key")
+
+    fake_collection = MagicMock()
+    fake_collection.find_one = AsyncMock(return_value=None)
+    FakeAuth.get_pymongo_collection = staticmethod(lambda: fake_collection)  # type: ignore[attr-defined]
+
+    monkeypatch.setattr(auth_service, "Auth", FakeAuth)
+    monkeypatch.setattr(
+        auth_service,
+        "validate_signup_email_guard",
+        AsyncMock(return_value="newplayer@example.com"),
+    )
+    monkeypatch.setattr(
+        auth_service.LegalService,
+        "get_active_bundle",
+        AsyncMock(
+            return_value={
+                "terms_and_conditions": {"version": "1.0.0"},
+                "privacy_policy": {"version": "1.0.0"},
+            }
+        ),
+    )
+
+    with pytest.raises(ApiError) as exc_info:
+        await auth_service.registration_account(
+            {
+                "email": "newplayer@example.com",
+                "password": "StrongPassword123",
+                "confirmPassword": "StrongPassword123",
+                "acceptedTerms": True,
+                "acceptedPrivacy": True,
+                "termsVersion": "1.0.0",
+                "privacyVersion": "1.0.0",
+            }
+        )
+    assert exc_info.value.status_code == 409
+    assert "Account active" not in exc_info.value.message
