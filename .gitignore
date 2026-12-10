@@ -1,0 +1,44 @@
+# Secrets & Environment
+!.env.example
+*.key
+*.pem
+*.cert
+*.crt
+*.p12
+*.p8
+*.pkcs12
+*.pfx
+*.jks
+*.keystore
+*credential*
+*secret*
+*.service-account.json
+serviceAccountKey.json
+
+# Node & Expo
+node_modules/
+.expo/
+dist/
+build/
+web-build/
+android/
+ios/
+expo-env.d.ts
+*.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# Docs, Agent Rules & IDEs
+docs/
+AGENTS.md
+GEMINI.md
+CODE_REVIEW.md
+architecture.md
+.agents/
+.antigravity/
+.idea/
+.DS_Store
+Thumbs.db
+config.bat

@@ -1,0 +1,73 @@
+{
+  "expo": {
+    "name": "Efootball Community",
+    "slug": "efootball-community",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "scheme": "efootball",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.efootball.community"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0C0C0E"
+      },
+      "package": "com.efootball.community",
+      "softwareKeyboardLayoutMode": "resize"
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "static",
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "./plugins/withCleartextTraffic",
+      "expo-asset",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#0C0C0E",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 220
+        }
+      ],
+      [
+        "onesignal-expo-plugin",
+        {
+          "mode": "production",
+          "smallIconAccentColor": "#D32F3F"
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Efootball Community to access your photos to upload your profile picture and game plan.",
+          "microphonePermission": false,
+          "colors": {
+            "cropToolbarColor": "#D32F3F"
+          }
+        }
+      ],
+      "expo-status-bar"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    },
+    "extra": {
+      "router": {
+        "origin": false
+      },
+      "eas": {
+        "projectId": "d9de36e0-03fa-4dbb-9b68-e108ff333871"
+      },
+      "oneSignalAppId": "83c5efcd-bd67-413d-b871-eceba9e1a590"
+    },
+    "owner": "aourav"
+  }
+}

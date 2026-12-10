@@ -1,0 +1,40 @@
+{
+  "cli": {
+    "version": ">= 12.0.0",
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "http://localhost:8001/api/v1",
+        "EXPO_PUBLIC_SOCKET_URL": "http://localhost:8001"
+      }
+    },
+    "preview": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "http://localhost:8001/api/v1",
+        "EXPO_PUBLIC_SOCKET_URL": "http://localhost:8001"
+      }
+    },
+    "production": {
+      "autoIncrement": true,
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://api.example.com/api/v1",
+        "EXPO_PUBLIC_SOCKET_URL": "https://api.example.com",
+        "EXPO_PUBLIC_ONESIGNAL_APP_ID": "83c5efcd-bd67-413d-b871-eceba9e1a590"
+      }
+    }
+  }
+}
