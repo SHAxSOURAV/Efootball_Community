@@ -56,6 +56,13 @@ export function navigateFromNotificationData(
   }
   if (type === "giveaway" || type.startsWith("giveaway_")) {
     router.push("/(tabs)/giveaway");
+    return;
+  }
+  if ((type === "marketplace_chat" || type === "marketplace_escalation") && data?.threadId) {
+    router.push({
+      pathname: "/marketplace/chat/[id]",
+      params: { id: String(data.threadId) },
+    });
   }
 }
 

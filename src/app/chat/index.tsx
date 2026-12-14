@@ -12,10 +12,12 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { ArrowLeft, Check, CheckCheck, MessageSquare } from "lucide-react-native";
+import { ArrowLeft, Check, CheckCheck, Handshake, MessageSquare } from "lucide-react-native";
 import { chatService, ChatListItem, ChatMessageItem } from "@/services/chatService";
+import { marketplaceService } from "@/services/marketplaceService";
 import { userService } from "@/services/userService";
 import { COLORS, RADII, SPACING } from "@/theme/tokens";
+import { MarketplaceThread } from "@/types";
 import { formatLastSeen, formatRelativeTime } from "@/utils/dateTime";
 import { hapticLight } from "@/utils/haptics";
 
@@ -45,10 +47,17 @@ export default function ChatInboxScreen() {
     staleTime: 0,
   });
 
+  const tradeThreadsQuery = useQuery({
+    queryKey: ["marketplace-threads"],
+    queryFn: async () => marketplaceService.listThreads({ limit: 40 }),
+    staleTime: 15_000,
+  });
+
   useFocusEffect(
     useCallback(() => {
       void queryClient.invalidateQueries({ queryKey: ["chats-list"] });
       void queryClient.invalidateQueries({ queryKey: ["chat-unread-count"] });
+      void queryClient.invalidateQueries({ queryKey: ["marketplace-threads"] });
     }, [queryClient])
   );
 
@@ -75,9 +84,21 @@ export default function ChatInboxScreen() {
   }, [peerAuthId, router]);
 
   const myUserId = profileQuery.data?._id ?? "";
+  const rawAuth = profileQuery.data?.authId as string | { _id?: string } | undefined;
+  const myAuthId =
+    typeof rawAuth === "string"
+      ? rawAuth
+      : rawAuth?._id
+        ? String(rawAuth._id)
+        : "";
   const chats: ChatListItem[] = Array.isArray(chatsQuery.data)
     ? chatsQuery.data
     : [];
+  const tradeThreads: MarketplaceThread[] = tradeThreadsQuery.data?.data ?? [];
+  const unreadTradeCount = tradeThreads.reduce((acc, t) => {
+    if (!myAuthId) return acc;
+    return acc + (myAuthId === t.sellerAuthId ? t.unreadBySeller : t.unreadByBuyer);
+  }, 0);
 
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
@@ -93,7 +114,28 @@ export default function ChatInboxScreen() {
           <ArrowLeft size={18} color={COLORS.textPrimary} strokeWidth={2} />
         </TouchableOpacity>
         <Text style={styles.title}>Messages</Text>
-        <View style={styles.spacer} />
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={() => {
+            hapticLight();
+            router.push({
+              pathname: "/(tabs)/market",
+              params: { mode: "chats", ts: String(Date.now()) },
+            });
+          }}
+          style={styles.tradeBtn}
+          accessibilityLabel="Trade Chats"
+          hitSlop={8}
+        >
+          <Handshake size={19} color={COLORS.textPrimary} strokeWidth={2} />
+          {unreadTradeCount > 0 ? (
+            <View style={styles.tradeUnreadBadge}>
+              <Text style={styles.tradeUnreadText}>
+                {unreadTradeCount > 99 ? "99+" : unreadTradeCount}
+              </Text>
+            </View>
+          ) : null}
+        </TouchableOpacity>
       </View>
 
       <FlatList
@@ -234,7 +276,35 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   title: { fontSize: 18, fontWeight: "700", color: COLORS.textPrimary },
-  spacer: { width: 38 },
+  tradeBtn: {
+    position: "relative",
+    width: 38,
+    height: 38,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.bgSurface,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  tradeUnreadBadge: {
+    position: "absolute",
+    top: -4,
+    right: -4,
+    minWidth: 18,
+    height: 18,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.brandPrimary,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 4,
+    borderWidth: 1.5,
+    borderColor: COLORS.bgPrimary,
+  },
+  tradeUnreadText: {
+    fontSize: 10,
+    fontWeight: "800",
+    color: COLORS.white,
+    includeFontPadding: false,
+  },
   list: { paddingHorizontal: SPACING.lg, paddingBottom: SPACING.xl, flexGrow: 1 },
   chatRow: {
     flexDirection: "row",

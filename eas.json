@@ -27,12 +27,11 @@
     },
     "production": {
       "autoIncrement": true,
+      "environment": "production",
       "android": {
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://api.example.com/api/v1",
-        "EXPO_PUBLIC_SOCKET_URL": "https://api.example.com",
         "EXPO_PUBLIC_ONESIGNAL_APP_ID": "83c5efcd-bd67-413d-b871-eceba9e1a590"
       }
     }

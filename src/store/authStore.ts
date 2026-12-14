@@ -10,6 +10,24 @@ const ACCESS_TOKEN_KEY = "efootball_access_token";
 const REFRESH_TOKEN_KEY = "efootball_refresh_token";
 const EMAIL_KEY = "efootball_user_email";
 
+function extractJwtRole(token: string | null | undefined): string | null {
+  if (!token) return null;
+  try {
+    const parts = token.split(".");
+    if (parts.length < 2 || typeof globalThis.atob !== "function") return null;
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
+    const decoded = JSON.parse(globalThis.atob(padded)) as { role?: unknown };
+    return typeof decoded?.role === "string" ? decoded.role : null;
+  } catch {
+    return null;
+  }
+}
+
+function isDisallowedAppRole(role: string | null): boolean {
+  return role === "ADMIN" || role === "SUPER_ADMIN";
+}
+
 interface AuthState {
   hydrated: boolean;
   accessToken: string | null;
@@ -46,6 +64,20 @@ export const useAuthStore = create<AuthState>((set) => ({
       getSecureItem(REFRESH_TOKEN_KEY),
       getSecureItem(EMAIL_KEY),
     ]);
+    if (isDisallowedAppRole(extractJwtRole(accessToken))) {
+      await Promise.all([
+        deleteSecureItem(ACCESS_TOKEN_KEY),
+        deleteSecureItem(REFRESH_TOKEN_KEY),
+        deleteSecureItem(EMAIL_KEY),
+      ]);
+      set({
+        hydrated: true,
+        accessToken: null,
+        refreshToken: null,
+        userEmail: null,
+      });
+      return;
+    }
     set({
       hydrated: true,
       accessToken,
@@ -62,6 +94,11 @@ export const useAuthStore = create<AuthState>((set) => ({
     latestTermsVersion,
     latestPrivacyVersion,
   }) => {
+    if (isDisallowedAppRole(extractJwtRole(accessToken))) {
+      throw new Error(
+        "Admin accounts cannot sign in to the mobile app. Please use the admin dashboard."
+      );
+    }
     // Fresh login/activation passes email: wipe any stale query cache before switching users
     if (email) {
       await clearQueryCache();

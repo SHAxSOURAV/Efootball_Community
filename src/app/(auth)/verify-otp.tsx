@@ -10,7 +10,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useMutation } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { ArrowLeft } from "lucide-react-native";
+import { ArrowLeft, Mail } from "lucide-react-native";
 import { OtpCodeInput } from "@/components/auth/OtpCodeInput";
 import { PrimaryButton } from "@/components/auth/PrimaryButton";
 import { authService } from "@/services/authService";
@@ -25,14 +25,20 @@ export default function VerifyOtpScreen() {
     email?: string;
     mode?: string;
     name?: string;
+    initialCooldown?: string;
   }>();
   const email = (params.email ?? "").trim().toLowerCase();
   const signupName = (params.name ?? "").trim();
   const mode = params.mode === "reset" ? "reset" : "activation";
+  const parsedCooldown = Number(params.initialCooldown);
+  const startingSeconds =
+    Number.isFinite(parsedCooldown) && parsedCooldown >= 0
+      ? Math.min(59, Math.floor(parsedCooldown))
+      : 59;
 
   const setSession = useAuthStore((s) => s.setSession);
   const [code, setCode] = useState("");
-  const [secondsLeft, setSecondsLeft] = useState(59);
+  const [secondsLeft, setSecondsLeft] = useState(startingSeconds);
   const [verifyCooldown, setVerifyCooldown] = useState(0);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [infoText, setInfoText] = useState<string | null>(null);
@@ -104,7 +110,9 @@ export default function VerifyOtpScreen() {
       hapticSuccess();
       setSecondsLeft(59);
       setErrorText(null);
-      setInfoText("A fresh 6-digit code has been sent (valid for 5 minutes).");
+      setInfoText(
+        "A fresh 6-digit code has been sent (valid for 5 minutes). Check your Inbox or Spam/Junk folder."
+      );
     },
     onError: (err: ApiErrorPayload) => {
       hapticError();
@@ -155,6 +163,15 @@ export default function VerifyOtpScreen() {
           </Text>
 
           <OtpCodeInput value={code} onChange={setCode} />
+
+          <View style={styles.spamNoteBox}>
+            <Mail size={16} color={COLORS.textSecondary} strokeWidth={2} />
+            <Text style={styles.spamNoteText}>
+              Can&apos;t find the email? Please check your{" "}
+              <Text style={styles.spamNoteBold}>Spam</Text> or{" "}
+              <Text style={styles.spamNoteBold}>Junk</Text> folder.
+            </Text>
+          </View>
 
           {infoText ? <Text style={styles.infoText}>{infoText}</Text> : null}
           {errorText ? <Text style={styles.errorText}>{errorText}</Text> : null}
@@ -228,6 +245,26 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
   },
   emailHighlight: {
+    color: COLORS.textPrimary,
+    fontWeight: "600",
+  },
+  spamNoteBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: SPACING.sm,
+    backgroundColor: COLORS.bgSurface,
+    borderRadius: RADII.otp,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.md,
+    marginBottom: SPACING.lg,
+  },
+  spamNoteText: {
+    flex: 1,
+    fontSize: 13,
+    lineHeight: 18,
+    color: COLORS.textSecondary,
+  },
+  spamNoteBold: {
     color: COLORS.textPrimary,
     fontWeight: "600",
   },

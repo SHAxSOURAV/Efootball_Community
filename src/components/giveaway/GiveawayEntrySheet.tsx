@@ -10,6 +10,7 @@ import {
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Minus, Plus, X } from "lucide-react-native";
 import { SwipeableBottomSheet } from "@/components/common/SwipeableBottomSheet";
+import { CoinLogo } from "@/components/wallet/CoinLogo";
 import { SparksLogo } from "@/components/wallet/SparksLogo";
 import { giveawayService } from "@/services/giveawayService";
 import { useWalletModalStore } from "@/store/walletModalStore";
@@ -28,7 +29,9 @@ import { containsEmoji } from "@/utils/textValidators";
 
 interface Props {
   giveaway: GiveawayItem | null;
-  walletBalance: number;
+  coinBalance: number;
+  sparksBalance: number;
+  sparksPerCoin?: number;
   officialRulesNotice: string;
   onClose: () => void;
   onSuccess: (message: string) => void;
@@ -45,7 +48,9 @@ function makeUuid(): string {
 
 export function GiveawayEntrySheet({
   giveaway,
-  walletBalance,
+  coinBalance,
+  sparksBalance,
+  sparksPerCoin = 10,
   officialRulesNotice,
   onClose,
   onSuccess,
@@ -54,6 +59,7 @@ export function GiveawayEntrySheet({
   const queryClient = useQueryClient();
   const openWallet = useWalletModalStore((s) => s.openWallet);
   const [entryCount, setEntryCount] = useState(1);
+  const [payWith, setPayWith] = useState<"SPARKS" | "COIN">("SPARKS");
   const [userEfootballId, setUserEfootballId] = useState("");
   const [idemKey, setIdemKey] = useState(() => makeUuid());
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -61,6 +67,7 @@ export function GiveawayEntrySheet({
   useEffect(() => {
     if (giveaway) {
       setEntryCount(1);
+      setPayWith(giveaway.currencyMode === "coin_only" ? "COIN" : "SPARKS");
       setUserEfootballId("");
       setIdemKey(makeUuid());
       setErrorMsg(null);
@@ -75,9 +82,26 @@ export function GiveawayEntrySheet({
     1,
     Math.min(giveaway?.maxEntriesPerRequest ?? 100, maxAllowed)
   );
-  const totalCost = (giveaway?.entryPriceSparks ?? 0) * entryCount;
-  const insufficient = totalCost > walletBalance;
-  const shortfall = Math.max(0, totalCost - walletBalance);
+  const isCoinOnly = giveaway?.currencyMode === "coin_only";
+  const priceSparks = giveaway?.entryPriceSparks ?? 0;
+  const safeSparksPerCoin = Math.max(1, sparksPerCoin);
+  const priceCoins =
+    giveaway?.entryPriceCoins ??
+    (priceSparks > 0 && priceSparks % safeSparksPerCoin === 0
+      ? priceSparks / safeSparksPerCoin
+      : 0);
+  const isFree = isCoinOnly ? priceCoins === 0 : priceSparks === 0;
+  const canToggleCoin = !isCoinOnly && !isFree && priceCoins > 0;
+  const activeCurrency: "SPARKS" | "COIN" = isCoinOnly
+    ? "COIN"
+    : canToggleCoin
+    ? payWith
+    : "SPARKS";
+  const unitCost = activeCurrency === "COIN" ? priceCoins : priceSparks;
+  const totalCost = isFree ? 0 : unitCost * entryCount;
+  const activeBalance = activeCurrency === "COIN" ? coinBalance : sparksBalance;
+  const insufficient = totalCost > activeBalance;
+  const shortfall = Math.max(0, totalCost - activeBalance);
   const hasInsufficientError =
     insufficient || /insufficient|not enough/i.test(errorMsg ?? "");
 
@@ -87,6 +111,7 @@ export function GiveawayEntrySheet({
       const deviceId = await getDeviceFingerprint();
       return giveawayService.enter(giveaway._id, {
         entryCount,
+        payWith: activeCurrency,
         idempotencyKey: idemKey,
         deviceId,
         userEfootballId: userEfootballId.trim() || null,
@@ -208,25 +233,83 @@ export function GiveawayEntrySheet({
             )}
           </View>
 
+          {canToggleCoin ? (
+            <View style={styles.rowBetween}>
+              <Text style={styles.mutedLabel}>Pay with</Text>
+              <View style={styles.currencyToggle}>
+                <TouchableOpacity
+                  onPress={() => {
+                    hapticSelection();
+                    setPayWith("SPARKS");
+                    setErrorMsg(null);
+                  }}
+                  style={[
+                    styles.currPill,
+                    activeCurrency === "SPARKS" && styles.currPillActive,
+                  ]}
+                >
+                  <SparksLogo size={12} />
+                  <Text
+                    style={[
+                      styles.currPillText,
+                      activeCurrency === "SPARKS" && styles.currPillTextActive,
+                    ]}
+                  >
+                    {priceSparks * entryCount}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => {
+                    hapticSelection();
+                    setPayWith("COIN");
+                    setErrorMsg(null);
+                  }}
+                  style={[
+                    styles.currPill,
+                    activeCurrency === "COIN" && styles.currPillActive,
+                  ]}
+                >
+                  <CoinLogo size={12} />
+                  <Text
+                    style={[
+                      styles.currPillText,
+                      activeCurrency === "COIN" && styles.currPillTextActive,
+                    ]}
+                  >
+                    {priceCoins * entryCount}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          ) : null}
+
           <View style={styles.rowBetween}>
             <Text style={styles.mutedLabel}>Cost</Text>
             {totalCost === 0 ? (
               <Text style={styles.costValue}>Free</Text>
             ) : (
               <View style={styles.inlineSparksRow}>
-                <Text style={styles.costValue}>This will cost {totalCost}</Text>
-                <SparksLogo size={13} />
+                <Text style={styles.costValue}>{totalCost}</Text>
+                {activeCurrency === "COIN" ? (
+                  <CoinLogo size={13} />
+                ) : (
+                  <SparksLogo size={13} />
+                )}
               </View>
             )}
           </View>
 
           <View style={styles.rowBetween}>
-            <Text style={styles.mutedLabel}>Your balance</Text>
+            <Text style={styles.mutedLabel}>Balance</Text>
             <View style={styles.inlineSparksRow}>
               <Text style={styles.balanceValue}>
-                {walletBalance.toLocaleString()}
+                {activeBalance.toLocaleString()}
               </Text>
-              <SparksLogo size={12} />
+              {activeCurrency === "COIN" ? (
+                <CoinLogo size={12} />
+              ) : (
+                <SparksLogo size={12} />
+              )}
             </View>
           </View>
         </View>
@@ -256,20 +339,25 @@ export function GiveawayEntrySheet({
             <View style={styles.insufficientTextWrap}>
               <View style={styles.inlineSparksRow}>
                 <Text style={styles.insufficientTitle}>Insufficient</Text>
-                <SparksLogo size={13} />
+                {activeCurrency === "COIN" ? (
+                  <CoinLogo size={13} />
+                ) : (
+                  <SparksLogo size={13} />
+                )}
               </View>
               <View style={styles.inlineSparksRow}>
                 <Text style={styles.insufficientSub}>
                   {shortfall > 0
                     ? `Need ${shortfall.toLocaleString()} more`
-                    : "Top up your"}
+                    : "Top up"}
                 </Text>
-                {shortfall > 0 ? <SparksLogo size={11} /> : null}
-                <Text style={styles.insufficientSub}>
-                  {shortfall > 0
-                    ? "to continue."
-                    : "wallet to continue."}
-                </Text>
+                {shortfall > 0 ? (
+                  activeCurrency === "COIN" ? (
+                    <CoinLogo size={11} />
+                  ) : (
+                    <SparksLogo size={11} />
+                  )
+                ) : null}
               </View>
             </View>
           </View>
@@ -285,7 +373,7 @@ export function GiveawayEntrySheet({
           >
             <View style={styles.inlineSparksRow}>
               <Text style={styles.confirmBtnText}>Top Up</Text>
-              <SparksLogo size={15} color={COLORS.white} />
+              <CoinLogo size={15} color={COLORS.white} />
             </View>
           </TouchableOpacity>
         ) : (
@@ -305,9 +393,13 @@ export function GiveawayEntrySheet({
             ) : (
               <View style={styles.inlineSparksRow}>
                 <Text style={styles.confirmBtnText}>
-                  Confirm &amp; Spend {totalCost}
+                  Spend {totalCost}
                 </Text>
-                <SparksLogo size={15} color={COLORS.white} />
+                {activeCurrency === "COIN" ? (
+                  <CoinLogo size={15} color={COLORS.white} />
+                ) : (
+                  <SparksLogo size={15} color={COLORS.white} />
+                )}
               </View>
             )}
           </TouchableOpacity>
@@ -411,6 +503,33 @@ const styles = StyleSheet.create({
     minWidth: 20,
     textAlign: "center",
     fontVariant: ["tabular-nums"],
+  },
+  currencyToggle: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  currPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.bgPrimary,
+  },
+  currPillActive: {
+    backgroundColor: COLORS.brandTint,
+  },
+  currPillText: {
+    fontSize: 12.5,
+    fontWeight: "700",
+    color: COLORS.textSecondary,
+    fontVariant: ["tabular-nums"],
+  },
+  currPillTextActive: {
+    color: COLORS.brandPrimary,
+    fontWeight: "800",
   },
   inputGroup: {
     gap: 6,

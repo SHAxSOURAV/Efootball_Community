@@ -92,6 +92,10 @@ export default function ForgotPasswordScreen() {
             loading={forgotMutation.isPending}
             style={styles.cta}
           />
+
+          <Text style={styles.spamHint}>
+            If you don&apos;t see the code in your inbox, please check your Spam or Junk folder.
+          </Text>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -142,5 +146,12 @@ const styles = StyleSheet.create({
   },
   cta: {
     marginTop: SPACING.xs,
+  },
+  spamHint: {
+    marginTop: SPACING.base,
+    fontSize: 13,
+    lineHeight: 18,
+    textAlign: "center",
+    color: COLORS.textSecondary,
   },
 });

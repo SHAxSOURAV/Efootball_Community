@@ -1,7 +1,5 @@
 import {
   ActivityIndicator,
-  Modal,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -11,6 +9,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { X } from "lucide-react-native";
 import { PrimaryButton } from "@/components/auth/PrimaryButton";
+import { DismissableModal } from "@/components/common/DismissableModal";
 import { COLORS, RADII, SPACING } from "@/theme/tokens";
 import { LegalDocumentData } from "@/types";
 import { hapticLight } from "@/utils/haptics";
@@ -71,21 +70,8 @@ export function LegalViewerModal({
     : "2026-12-07";
 
   return (
-    <Modal
-      visible={visible}
-      animationType="slide"
-      transparent
-      onRequestClose={onClose}
-    >
-      <View style={styles.overlay}>
-        <Pressable
-          style={styles.backdrop}
-          onPress={() => {
-            hapticLight();
-            onClose();
-          }}
-        />
-        <SafeAreaView edges={["bottom"]} style={styles.sheet}>
+    <DismissableModal visible={visible} onClose={onClose}>
+      <SafeAreaView edges={["bottom"]} style={styles.sheet}>
           <View style={styles.handle} />
           <View style={styles.header}>
             <View style={styles.headerTextWrap}>
@@ -152,20 +138,11 @@ export function LegalViewerModal({
             )}
           </View>
         </SafeAreaView>
-      </View>
-    </Modal>
+    </DismissableModal>
   );
 }
 
 const styles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    justifyContent: "flex-end",
-    backgroundColor: COLORS.backdrop,
-  },
-  backdrop: {
-    flex: 1,
-  },
   sheet: {
     maxHeight: "86%",
     backgroundColor: COLORS.bgPrimary,

@@ -1,5 +1,5 @@
 import { StyleProp, StyleSheet, View, ViewStyle } from "react-native";
-import { Coins } from "lucide-react-native";
+import { Zap } from "lucide-react-native";
 import { COLORS, RADII } from "@/theme/tokens";
 
 interface SparksLogoProps {
@@ -12,20 +12,20 @@ interface SparksLogoProps {
 }
 
 /**
- * Shared Sparks currency logo matching the top-bar balance pill icon.
+ * Shared Sparks (free/reward) currency logo matching UI_DESIGN_SYSTEM.md.
  */
 export function SparksLogo({
   size = 14,
-  color = COLORS.brandPrimary,
+  color = COLORS.textPrimary,
   badge = false,
   badgeSize,
-  badgeColor = COLORS.brandTint,
+  badgeColor = COLORS.bgSurface,
   style,
 }: SparksLogoProps) {
   if (!badge) {
     return (
       <View style={[styles.inlineWrap, style]}>
-        <Coins size={size} color={color} strokeWidth={2.2} />
+        <Zap size={size} color={color} strokeWidth={2.2} />
       </View>
     );
   }
@@ -43,7 +43,7 @@ export function SparksLogo({
         style,
       ]}
     >
-      <Coins size={size} color={color} strokeWidth={2.1} />
+      <Zap size={size} color={color} strokeWidth={2.1} />
     </View>
   );
 }

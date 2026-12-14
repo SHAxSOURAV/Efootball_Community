@@ -2,7 +2,6 @@ import { useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
-  Modal,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -15,6 +14,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Bell, CheckCircle2, X } from "lucide-react-native";
 import { PrimaryButton } from "@/components/auth/PrimaryButton";
+import { DismissableModal } from "@/components/common/DismissableModal";
 import { announcementService } from "@/services/announcementService";
 import { COLORS, RADII, SPACING } from "@/theme/tokens";
 import { AnnouncementItem, ApiErrorPayload } from "@/types";
@@ -180,14 +180,11 @@ export default function AnnouncementsScreen() {
         />
       )}
 
-      <Modal
+      <DismissableModal
         visible={selected !== null}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setSelected(null)}
+        onClose={() => setSelected(null)}
       >
-        <View style={styles.modalOverlay}>
-          <SafeAreaView style={styles.modalCard}>
+        <SafeAreaView style={styles.modalCard} edges={["bottom"]}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalEyebrow}>
                 {selected ? `${selected.type} · v${selected.version}` : ""}
@@ -243,8 +240,7 @@ export default function AnnouncementsScreen() {
               </>
             ) : null}
           </SafeAreaView>
-        </View>
-      </Modal>
+      </DismissableModal>
     </SafeAreaView>
   );
 }
@@ -349,11 +345,6 @@ const styles = StyleSheet.create({
   },
   cardTitle: { fontSize: 15, fontWeight: "600", color: COLORS.textPrimary },
   cardBody: { fontSize: 13, lineHeight: 18, color: COLORS.textSecondary },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: COLORS.backdrop,
-    justifyContent: "flex-end",
-  },
   modalCard: {
     backgroundColor: COLORS.bgPrimary,
     borderTopLeftRadius: RADII.sheet,

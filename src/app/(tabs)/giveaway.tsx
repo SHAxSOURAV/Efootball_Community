@@ -28,6 +28,7 @@ import {
 import { GiveawayEntrySheet } from "@/components/giveaway/GiveawayEntrySheet";
 import { PlayerPreviewModal } from "@/components/post/PlayerPreviewModal";
 import { FullScreenImageModal } from "@/components/profile/FullScreenImageModal";
+import { CoinLogo } from "@/components/wallet/CoinLogo";
 import { SparksLogo } from "@/components/wallet/SparksLogo";
 import { WalletTopAction } from "@/components/wallet/WalletTopAction";
 import { chatService } from "@/services/chatService";
@@ -157,8 +158,9 @@ export default function GiveawayScreen() {
 
   const giveaways = giveawaysQ.data?.data ?? [];
   const meta = giveawaysQ.data?.meta;
-  const coinName = walletQ.data?.config?.coinName || meta?.coinName || "Sparks";
-  const walletBalance = walletQ.data?.wallet?.balance ?? meta?.walletBalance ?? 0;
+  const sparksName = meta?.sparksName || "Sparks";
+  const coinBalance = walletQ.data?.wallet?.coinBalance ?? meta?.coinBalance ?? 0;
+  const sparksBalance = walletQ.data?.wallet?.sparksBalance ?? meta?.sparksBalance ?? 0;
   const rulesNotice =
     meta?.officialRulesNotice ||
     "No purchase necessary. Free daily Sparks available. Apple and Google are not sponsors.";
@@ -261,7 +263,7 @@ export default function GiveawayScreen() {
     if (!referral?.referralCode) return;
     hapticLight();
     await Share.share({
-      message: `Join Efootball Community with my invite code ${referral.referralCode} and earn bonus ${coinName}.`,
+      message: `Join Efootball Community with my invite code ${referral.referralCode} and earn bonus ${sparksName}.`,
     });
   };
 
@@ -644,7 +646,14 @@ export default function GiveawayScreen() {
                     </Text>
                   </View>
                   <View style={styles.pricePill}>
-                    {g.entryPriceSparks === 0 ? (
+                    {g.currencyMode === "coin_only" ? (
+                      <View style={styles.inlineSparksRow}>
+                        <CoinLogo size={11} />
+                        <Text style={styles.pricePillText}>
+                          {g.entryPriceCoins ?? 0}
+                        </Text>
+                      </View>
+                    ) : g.entryPriceSparks === 0 ? (
                       <Text style={styles.pricePillText}>Free</Text>
                     ) : (
                       <View style={styles.inlineSparksRow}>
@@ -652,6 +661,15 @@ export default function GiveawayScreen() {
                         <Text style={styles.pricePillText}>
                           {g.entryPriceSparks}
                         </Text>
+                        {(g.entryPriceCoins ?? 0) > 0 || g.entryPriceSparks % 10 === 0 ? (
+                          <>
+                            <Text style={styles.pricePillText}>/</Text>
+                            <CoinLogo size={11} />
+                            <Text style={styles.pricePillText}>
+                              {g.entryPriceCoins ?? g.entryPriceSparks / 10}
+                            </Text>
+                          </>
+                        ) : null}
                       </View>
                     )}
                   </View>
@@ -820,6 +838,13 @@ export default function GiveawayScreen() {
                         >
                           Entered
                         </Text>
+                      ) : g.currencyMode === "coin_only" ? (
+                        <View style={styles.enterBtnInner}>
+                          <Text style={styles.enterBtnText}>
+                            Enter · {g.entryPriceCoins ?? 0}
+                          </Text>
+                          <CoinLogo size={13} color={COLORS.white} />
+                        </View>
                       ) : g.entryPriceSparks === 0 ? (
                         <Text style={styles.enterBtnText}>Enter Free</Text>
                       ) : (
@@ -846,7 +871,9 @@ export default function GiveawayScreen() {
 
       <GiveawayEntrySheet
         giveaway={selectedGiveaway}
-        walletBalance={walletBalance}
+        coinBalance={coinBalance}
+        sparksBalance={sparksBalance}
+        sparksPerCoin={meta?.sparksPerCoin ?? walletQ.data?.config?.sparksPerCoin ?? 10}
         officialRulesNotice={rulesNotice}
         onClose={() => setSelectedGiveaway(null)}
         onSuccess={(msg) => setBanner({ text: msg })}

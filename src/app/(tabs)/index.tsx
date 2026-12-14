@@ -147,7 +147,7 @@ export default function HomeScreen() {
 
   const createMutation = useMutation({
     mutationFn: postService.createPost,
-    onSuccess: () => {
+    onSuccess: (res) => {
       hapticSuccess();
       setComposerOpen(false);
       setAutoPickPhoto(false);
@@ -158,6 +158,14 @@ export default function HomeScreen() {
       void queryClient.invalidateQueries({
         queryKey: ["profile-post-list"],
       });
+      const earned = res?.data?.promoSparksEarned ?? 0;
+      if (earned > 0) {
+        void queryClient.invalidateQueries({ queryKey: ["my-wallet"] });
+        Alert.alert(
+          "Sparks Earned",
+          `+${earned} Sparks credited to your wallet.`
+        );
+      }
     },
     onError: () => {
       hapticError();
@@ -554,7 +562,7 @@ export default function HomeScreen() {
           <TextInput
             value={searchText}
             onChangeText={setSearchText}
-            placeholder="Search posts, tags, or players..."
+            placeholder="Search..."
             placeholderTextColor={COLORS.textMutedSpec}
             autoFocus
             returnKeyType="search"

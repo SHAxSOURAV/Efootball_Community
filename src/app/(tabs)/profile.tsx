@@ -1,8 +1,6 @@
 import { useCallback, useState } from "react";
 import {
   Image,
-  KeyboardAvoidingView,
-  Modal,
   ScrollView,
   StyleSheet,
   Text,
@@ -14,6 +12,7 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
   ChevronRight,
+  Download,
   Edit3,
   FileText,
   LogOut,
@@ -24,13 +23,17 @@ import {
 import { AuthInput } from "@/components/auth/AuthInput";
 import { LegalViewerModal } from "@/components/auth/LegalViewerModal";
 import { PrimaryButton } from "@/components/auth/PrimaryButton";
+import { DismissableModal } from "@/components/common/DismissableModal";
 import { FullScreenImageModal } from "@/components/profile/FullScreenImageModal";
 import { ProfileActivityCard } from "@/components/profile/ProfileActivityCard";
 import { useLegalBundle } from "@/hooks/useLegalBundle";
 import { authService } from "@/services/authService";
+import { signOutGoogle } from "@/services/googleAuthClient";
 import { disconnectChatSocket } from "@/services/socketClient";
+import { checkAppVersion, getInstalledAppVersion } from "@/services/updateService";
 import { userService } from "@/services/userService";
 import { useAuthStore } from "@/store/authStore";
+import { useUpdateStore } from "@/store/updateStore";
 import { COLORS, RADII, SPACING } from "@/theme/tokens";
 import { ApiErrorPayload, LegalDocType } from "@/types";
 import { isoToDisplayDob } from "@/utils/dob";
@@ -77,6 +80,22 @@ export default function ProfileScreen() {
     },
   });
 
+  const installedApp = getInstalledAppVersion();
+  const openUpdateCheck = useUpdateStore((s) => s.openManual);
+
+  const appVersionQuery = useQuery({
+    queryKey: [
+      "app-version-check",
+      installedApp.platform,
+      installedApp.versionCode,
+    ],
+    queryFn: checkAppVersion,
+    staleTime: 1000 * 60 * 15,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    retry: false,
+  });
+
   useFocusEffect(
     useCallback(() => {
       void queryClient.invalidateQueries({
@@ -108,6 +127,7 @@ export default function ProfileScreen() {
       // Clear local session even if server revoke fails
     } finally {
       disconnectChatSocket();
+      void signOutGoogle();
       await clearSession();
       setSigningOut(false);
       setLogoutModalOpen(false);
@@ -123,6 +143,7 @@ export default function ProfileScreen() {
       setDeleteModalOpen(false);
       setDeletePassword("");
       disconnectChatSocket();
+      void signOutGoogle();
       await clearSession();
       router.replace("/(auth)/login");
     } catch (err: unknown) {
@@ -304,6 +325,35 @@ export default function ProfileScreen() {
           </TouchableOpacity>
         </View>
 
+        <Text style={styles.sectionLabel}>App</Text>
+        <View style={styles.surfaceGroup}>
+          <TouchableOpacity
+            style={styles.menuRow}
+            activeOpacity={0.75}
+            onPress={() => {
+              hapticLight();
+              openUpdateCheck();
+            }}
+          >
+            <View style={styles.rowLeft}>
+              <Download size={18} color={COLORS.textPrimary} strokeWidth={1.75} />
+              <Text style={styles.menuText}>Check for Updates</Text>
+            </View>
+            <View style={styles.updateRowRight}>
+              {appVersionQuery.data?.hasUpdate ? (
+                <View style={styles.updateBadge}>
+                  <Text style={styles.updateBadgeText}>Update</Text>
+                </View>
+              ) : (
+                <Text style={styles.versionTag}>
+                  v{installedApp.versionName} ({installedApp.versionCode})
+                </Text>
+              )}
+              <ChevronRight size={18} color={COLORS.textMutedSpec} strokeWidth={1.75} />
+            </View>
+          </TouchableOpacity>
+        </View>
+
         <Text style={styles.sectionLabel}>Account</Text>
         <View style={styles.surfaceGroup}>
           <TouchableOpacity
@@ -357,63 +407,56 @@ export default function ProfileScreen() {
         onClose={() => setFullScreenImage(null)}
       />
 
-      <Modal
+      <DismissableModal
         visible={logoutModalOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => {
-          if (!signingOut) setLogoutModalOpen(false);
-        }}
+        position="center"
+        dismissDisabled={signingOut}
+        overlayStyle={styles.modalBackdrop}
+        onClose={() => setLogoutModalOpen(false)}
       >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalScroll}>
-            <View style={styles.modalCard}>
-              <View style={styles.modalHeader}>
-                <Text style={styles.modalTitle}>Sign Out?</Text>
-                <TouchableOpacity
-                  onPress={() => setLogoutModalOpen(false)}
-                  disabled={signingOut}
-                  hitSlop={10}
-                >
-                  <X size={20} color={COLORS.textSecondary} strokeWidth={1.75} />
-                </TouchableOpacity>
-              </View>
-              <Text style={styles.modalDesc}>
-                Are you sure you want to sign out of your account?
-              </Text>
-
-              <PrimaryButton
-                title="Sign Out"
-                onPress={handleLogout}
-                loading={signingOut}
-                style={styles.modalBtn}
-              />
-              <PrimaryButton
-                title="Cancel"
-                variant="secondary"
-                onPress={() => setLogoutModalOpen(false)}
-                disabled={signingOut}
-                style={styles.cancelBtn}
-              />
-            </View>
+        <View style={styles.modalCard}>
+          <View style={styles.modalHeader}>
+            <Text style={styles.modalTitle}>Sign Out?</Text>
+            <TouchableOpacity
+              onPress={() => setLogoutModalOpen(false)}
+              disabled={signingOut}
+              hitSlop={10}
+            >
+              <X size={20} color={COLORS.textSecondary} strokeWidth={1.75} />
+            </TouchableOpacity>
           </View>
-        </View>
-      </Modal>
+          <Text style={styles.modalDesc}>
+            Are you sure you want to sign out of your account?
+          </Text>
 
-      <Modal
+          <PrimaryButton
+            title="Sign Out"
+            onPress={handleLogout}
+            loading={signingOut}
+            style={styles.modalBtn}
+          />
+          <PrimaryButton
+            title="Cancel"
+            variant="secondary"
+            onPress={() => setLogoutModalOpen(false)}
+            disabled={signingOut}
+            style={styles.cancelBtn}
+          />
+        </View>
+      </DismissableModal>
+
+      <DismissableModal
         visible={deleteModalOpen}
-        transparent
-        animationType="fade"
-        statusBarTranslucent
-        onRequestClose={() => {
-          if (!deleting) setDeleteModalOpen(false);
-        }}
+        position="center"
+        dismissDisabled={deleting}
+        overlayStyle={styles.modalBackdrop}
+        onClose={() => setDeleteModalOpen(false)}
       >
-        <KeyboardAvoidingView behavior="padding" style={styles.modalBackdrop}>
+        <View style={styles.modalCardWrap}>
           <ScrollView
-            contentContainerStyle={styles.modalScroll}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
+            bounces={false}
           >
             <View style={styles.modalCard}>
               <View style={styles.modalHeader}>
@@ -459,8 +502,8 @@ export default function ProfileScreen() {
               />
             </View>
           </ScrollView>
-        </KeyboardAvoidingView>
-      </Modal>
+        </View>
+      </DismissableModal>
     </SafeAreaView>
   );
 }
@@ -658,20 +701,39 @@ const styles = StyleSheet.create({
   dangerText: {
     color: COLORS.brandPrimary,
   },
+  updateRowRight: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  versionTag: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: COLORS.textSecondary,
+    fontVariant: ["tabular-nums"],
+  },
+  updateBadge: {
+    backgroundColor: COLORS.brandTint,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: RADII.pill,
+  },
+  updateBadgeText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: COLORS.brandPrimary,
+  },
   divider: {
     height: 1,
     backgroundColor: COLORS.bgPrimary,
     marginHorizontal: SPACING.base,
   },
   modalBackdrop: {
-    flex: 1,
-    backgroundColor: COLORS.backdrop,
-  },
-  modalScroll: {
-    flexGrow: 1,
-    justifyContent: "center",
     paddingHorizontal: SPACING.xl,
-    paddingVertical: SPACING.xxl,
+  },
+  modalCardWrap: {
+    width: "100%",
+    maxHeight: "88%",
   },
   modalCard: {
     backgroundColor: COLORS.bgPrimary,

@@ -23,6 +23,18 @@ export const authService = {
     return res.data;
   },
 
+  googleSignIn: async (payload: {
+    idToken: string;
+    referralCode?: string;
+    deviceId?: string;
+  }) => {
+    const res = await apiClient.post<ApiResponse<AuthSessionData>>(
+      "/auth/google-sign-in",
+      payload
+    );
+    return res.data;
+  },
+
   signUp: async (payload: SignUpPayload) => {
     const res = await apiClient.post<ApiResponse<SignUpData>>(
       "/auth/sign-up",

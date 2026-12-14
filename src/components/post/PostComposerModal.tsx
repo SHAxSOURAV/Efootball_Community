@@ -2,8 +2,6 @@ import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Image,
-  KeyboardAvoidingView,
-  Modal,
   ScrollView,
   StyleSheet,
   Text,
@@ -14,6 +12,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ImagePlus, Plus, X } from "lucide-react-native";
 import { PrimaryButton } from "@/components/auth/PrimaryButton";
+import { DismissableModal } from "@/components/common/DismissableModal";
 import { postService } from "@/services/postService";
 import { COLORS, RADII, SPACING } from "@/theme/tokens";
 import { CreatePostPayload, PostItem } from "@/types";
@@ -121,22 +120,33 @@ export function PostComposerModal({
   };
 
   useEffect(() => {
-    if (visible && autoPickPhoto && !initialPost && photos.length === 0) {
-      pickPhotos();
+    if (visible && autoPickPhoto && !initialPost) {
+      void pickPhotos();
     }
-  }, [visible, autoPickPhoto]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, autoPickPhoto, initialPost]);
+
+  const parseTagTokens = (raw: string): string[] =>
+    raw
+      .split(",")
+      .map((part) => part.trim().replace(/^#/, "").toLowerCase())
+      .filter(Boolean);
 
   const addTag = () => {
-    const cleaned = tagInput.trim().replace(/^#/, "").toLowerCase();
-    if (!cleaned) return;
-    if (tags.length >= 10) {
-      setError("Maximum 10 tags allowed.");
-      return;
+    const tokens = parseTagTokens(tagInput);
+    if (tokens.length === 0) return;
+    const next = [...tags];
+    for (const token of tokens) {
+      if (next.length >= 10) {
+        setError("Maximum 10 tags allowed.");
+        break;
+      }
+      if (!next.includes(token)) {
+        next.push(token);
+      }
     }
-    if (!tags.includes(cleaned)) {
-      hapticSelection();
-      setTags((prev) => [...prev, cleaned]);
-    }
+    hapticSelection();
+    setTags(next);
     setTagInput("");
     setError(null);
   };
@@ -147,193 +157,237 @@ export function PostComposerModal({
       setError("Write something for your post.");
       return;
     }
+    let finalTags = [...tags];
+    if (tagInput.trim()) {
+      for (const token of parseTagTokens(tagInput)) {
+        if (finalTags.length < 10 && !finalTags.includes(token)) {
+          finalTags.push(token);
+        }
+      }
+    }
     setError(null);
-    await onSubmit({
-      headline: headline.trim() || undefined,
-      body: body.trim(),
-      tags,
-      photos,
-    });
-    hapticSuccess();
+    try {
+      await onSubmit({
+        headline: headline.trim() || undefined,
+        body: body.trim(),
+        tags: finalTags,
+        photos,
+      });
+      hapticSuccess();
+    } catch (err: unknown) {
+      hapticError();
+      setError(err instanceof Error ? err.message : "Failed to save post.");
+    }
   };
 
   return (
-    <Modal
+    <DismissableModal
       visible={visible}
-      animationType="slide"
-      presentationStyle="pageSheet"
-      onRequestClose={onClose}
+      dismissDisabled={submitting || uploading}
+      onClose={onClose}
     >
-      <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
-        <KeyboardAvoidingView style={styles.flex} behavior="padding">
-          <View style={styles.header}>
+      <SafeAreaView style={styles.sheet} edges={["bottom"]}>
+        <View style={styles.handle} />
+        <View style={styles.header}>
+          <TouchableOpacity
+            onPress={() => {
+              if (submitting || uploading) return;
+              hapticLight();
+              onClose();
+            }}
+            disabled={submitting || uploading}
+            hitSlop={10}
+            style={styles.iconBtn}
+          >
+            <X size={20} color={COLORS.textPrimary} strokeWidth={2} />
+          </TouchableOpacity>
+          <Text style={styles.title}>
+            {initialPost ? "Edit Post" : "Create Post"}
+          </Text>
+          <View style={styles.headerSpacer} />
+        </View>
+
+        <ScrollView
+          style={styles.scrollWrap}
+          contentContainerStyle={styles.scroll}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          bounces={false}
+        >
+          <Text style={styles.label}>Headline</Text>
+          <TextInput
+            value={headline}
+            onChangeText={setHeadline}
+            placeholder="Give your post a headline..."
+            placeholderTextColor={COLORS.textMutedSpec}
+            maxLength={160}
+            style={styles.input}
+          />
+
+          <Text style={styles.label}>Post</Text>
+          <TextInput
+            value={body}
+            onChangeText={setBody}
+            placeholder="What's on your mind?"
+            placeholderTextColor={COLORS.textMutedSpec}
+            multiline
+            textAlignVertical="top"
+            maxLength={5000}
+            style={[styles.input, styles.textArea]}
+          />
+
+          <Text style={styles.label}>Tags</Text>
+          <View style={styles.tagInputRow}>
+            <TextInput
+              value={tagInput}
+              onChangeText={setTagInput}
+              onSubmitEditing={addTag}
+              placeholder="e.g. 4-1-2-3, messi"
+              placeholderTextColor={COLORS.textMutedSpec}
+              returnKeyType="done"
+              maxLength={30}
+              style={[styles.input, styles.tagField]}
+            />
             <TouchableOpacity
-              onPress={() => {
-                hapticLight();
-                onClose();
-              }}
-              hitSlop={10}
-              style={styles.iconBtn}
+              onPress={addTag}
+              activeOpacity={0.8}
+              style={styles.addTagBtn}
             >
-              <X size={20} color={COLORS.textPrimary} strokeWidth={2} />
+              <Plus size={18} color={COLORS.brandPrimary} strokeWidth={2} />
             </TouchableOpacity>
-            <Text style={styles.title}>
-              {initialPost ? "Edit Post" : "Create Post"}
-            </Text>
-            <View style={styles.headerSpacer} />
           </View>
 
-          <ScrollView
-            contentContainerStyle={styles.scroll}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-          >
-            <Text style={styles.label}>Headline (Optional)</Text>
-            <TextInput
-              value={headline}
-              onChangeText={setHeadline}
-              placeholder="Give your post a headline..."
-              placeholderTextColor={COLORS.textMutedSpec}
-              maxLength={160}
-              style={styles.input}
-            />
-
-            <Text style={styles.label}>Post</Text>
-            <TextInput
-              value={body}
-              onChangeText={setBody}
-              placeholder="What's on your mind?"
-              placeholderTextColor={COLORS.textMutedSpec}
-              multiline
-              textAlignVertical="top"
-              maxLength={5000}
-              style={[styles.input, styles.textArea]}
-            />
-
-            <Text style={styles.label}>Tags (Optional)</Text>
-            <View style={styles.tagInputRow}>
-              <TextInput
-                value={tagInput}
-                onChangeText={setTagInput}
-                onSubmitEditing={addTag}
-                placeholder="e.g. 4-1-2-3, messi"
-                placeholderTextColor={COLORS.textMutedSpec}
-                returnKeyType="done"
-                maxLength={30}
-                style={[styles.input, styles.tagField]}
-              />
-              <TouchableOpacity
-                onPress={addTag}
-                activeOpacity={0.8}
-                style={styles.addTagBtn}
-              >
-                <Plus size={18} color={COLORS.brandPrimary} strokeWidth={2} />
-              </TouchableOpacity>
-            </View>
-
-            {tags.length > 0 ? (
-              <View style={styles.tagList}>
-                {tags.map((tag) => (
-                  <TouchableOpacity
-                    key={tag}
-                    onPress={() =>
-                      setTags((prev) => prev.filter((t) => t !== tag))
-                    }
-                    style={styles.tagChip}
-                  >
-                    <Text style={styles.tagChipText}>#{tag}</Text>
-                    <X size={12} color={COLORS.brandPrimary} strokeWidth={2.2} />
-                  </TouchableOpacity>
-                ))}
-              </View>
-            ) : null}
-
-            <View style={styles.photoHeader}>
-              <Text style={styles.label}>Photos ({photos.length}/2)</Text>
-              {photos.length < 2 ? (
+          {tags.length > 0 ? (
+            <View style={styles.tagList}>
+              {tags.map((tag) => (
                 <TouchableOpacity
-                  onPress={pickPhotos}
-                  disabled={uploading}
-                  style={styles.pickBtn}
+                  key={tag}
+                  onPress={() =>
+                    setTags((prev) => prev.filter((t) => t !== tag))
+                  }
+                  style={styles.tagChip}
                 >
-                  {uploading ? (
-                    <ActivityIndicator size="small" color={COLORS.brandPrimary} />
-                  ) : (
-                    <>
-                      <ImagePlus
-                        size={16}
-                        color={COLORS.brandPrimary}
-                        strokeWidth={2}
-                      />
-                      <Text style={styles.pickBtnText}>Add Photo</Text>
-                    </>
-                  )}
+                  <Text style={styles.tagChipText}>#{tag}</Text>
+                  <X size={12} color={COLORS.brandPrimary} strokeWidth={2.2} />
                 </TouchableOpacity>
-              ) : null}
+              ))}
             </View>
+          ) : null}
 
-            {photos.length > 0 ? (
-              <View style={styles.photoGrid}>
-                {photos.map((uri, idx) => (
-                  <View key={`${uri}-${idx}`} style={styles.photoThumbWrap}>
-                    <Image
-                      source={{ uri }}
-                      style={styles.photoThumb}
-                      resizeMode="cover"
+          <View style={styles.photoHeader}>
+            <Text style={styles.label}>Photos ({photos.length}/2)</Text>
+            {photos.length < 2 ? (
+              <TouchableOpacity
+                onPress={pickPhotos}
+                disabled={uploading}
+                style={styles.pickBtn}
+              >
+                {uploading ? (
+                  <ActivityIndicator size="small" color={COLORS.brandPrimary} />
+                ) : (
+                  <>
+                    <ImagePlus
+                      size={16}
+                      color={COLORS.brandPrimary}
+                      strokeWidth={2}
                     />
-                    <TouchableOpacity
-                      onPress={() =>
-                        setPhotos((prev) => prev.filter((_, i) => i !== idx))
-                      }
-                      style={styles.removePhotoBtn}
-                    >
-                      <X size={14} color={COLORS.white} strokeWidth={2.2} />
-                    </TouchableOpacity>
-                  </View>
-                ))}
-              </View>
+                    <Text style={styles.pickBtnText}>Add Photo</Text>
+                  </>
+                )}
+              </TouchableOpacity>
             ) : null}
+          </View>
 
-            {error ? <Text style={styles.errorText}>{error}</Text> : null}
+          {photos.length > 0 ? (
+            <View style={styles.photoGrid}>
+              {photos.map((uri, idx) => (
+                <View key={`${uri}-${idx}`} style={styles.photoThumbWrap}>
+                  <Image
+                    source={{ uri }}
+                    style={styles.photoThumb}
+                    resizeMode="cover"
+                  />
+                  <TouchableOpacity
+                    onPress={() =>
+                      setPhotos((prev) => prev.filter((_, i) => i !== idx))
+                    }
+                    style={styles.removePhotoBtn}
+                  >
+                    <X size={14} color={COLORS.white} strokeWidth={2.2} />
+                  </TouchableOpacity>
+                </View>
+              ))}
+            </View>
+          ) : null}
+        </ScrollView>
 
-            <PrimaryButton
-              title={initialPost ? "Save Post" : "Post"}
-              onPress={handlePublish}
-              disabled={submitting || uploading}
-              loading={submitting}
-              style={styles.submitBtn}
-            />
-          </ScrollView>
-        </KeyboardAvoidingView>
+        <View style={styles.footer}>
+          {error ? <Text style={styles.errorText}>{error}</Text> : null}
+
+          <PrimaryButton
+            title={initialPost ? "Save Post" : "Post"}
+            onPress={handlePublish}
+            disabled={submitting || uploading}
+            loading={submitting}
+            style={styles.submitBtn}
+          />
+        </View>
       </SafeAreaView>
-    </Modal>
+    </DismissableModal>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: COLORS.bgPrimary },
-  flex: { flex: 1 },
+  sheet: {
+    width: "100%",
+    maxHeight: "90%",
+    flexShrink: 1,
+    backgroundColor: COLORS.bgPrimary,
+    borderTopLeftRadius: RADII.sheet,
+    borderTopRightRadius: RADII.sheet,
+    overflow: "hidden",
+  },
+  handle: {
+    alignSelf: "center",
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: COLORS.bgSurface,
+    marginTop: 10,
+  },
   header: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: SPACING.xl,
-    paddingVertical: SPACING.md,
+    paddingTop: SPACING.sm,
+    paddingBottom: SPACING.sm,
   },
   iconBtn: {
-    width: 38,
-    height: 38,
+    width: 36,
+    height: 36,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.bgSurface,
     alignItems: "center",
     justifyContent: "center",
   },
   title: { fontSize: 17, fontWeight: "700", color: COLORS.textPrimary },
-  headerSpacer: { width: 38 },
+  headerSpacer: { width: 36 },
+  scrollWrap: {
+    flexShrink: 1,
+  },
   scroll: {
     paddingHorizontal: SPACING.xl,
+    paddingTop: SPACING.xs,
+    paddingBottom: SPACING.md,
+  },
+  footer: {
+    paddingHorizontal: SPACING.xl,
     paddingTop: SPACING.sm,
-    paddingBottom: 40,
+    paddingBottom: SPACING.md,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.bgSurface,
+    backgroundColor: COLORS.bgPrimary,
   },
   label: {
     fontSize: 13,

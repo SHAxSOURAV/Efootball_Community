@@ -1,3 +1,5 @@
+export * from "./marketplace";
+
 export interface ApiResponse<T = unknown> {
   statusCode: number;
   success: boolean;
@@ -154,6 +156,7 @@ export interface PostItem {
   isLiked?: boolean;
   likedAt?: string;
   myLastComment?: MyLastCommentSummary;
+  promoSparksEarned?: number;
   createdAt: string;
   updatedAt?: string;
 }
@@ -253,6 +256,7 @@ export interface PostCommentItem {
   likeCount: number;
   dislikeCount: number;
   myReaction: CommentReactionType | null;
+  promoSparksEarned?: number;
   createdAt: string;
 }
 
@@ -297,6 +301,10 @@ export interface CreateRoomPayload {
 }
 
 export type TopUpStatus = "PENDING" | "APPROVED" | "REJECTED" | "EXPIRED";
+export type WithdrawStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+export type WithdrawMode = "auto" | "enabled" | "paused";
+export type WalletCurrency = "COIN" | "SPARKS";
+export type GiveawayCurrencyMode = "sparks_and_coin" | "coin_only";
 
 export type LedgerEntryType =
   | "TOPUP"
@@ -307,23 +315,40 @@ export type LedgerEntryType =
   | "GIVEAWAY_REFUND"
   | "REFERRAL_REWARD"
   | "REFERRAL_CLAWBACK"
-  | "DAILY_BONUS";
+  | "DAILY_BONUS"
+  | "WITHDRAW_REQUEST"
+  | "WITHDRAW_REFUND"
+  | "CURRENCY_MIGRATION"
+  | "SEASON_RESET";
 
 export interface WalletData {
   _id: string;
-  balance: number;
+  coinBalance: number;
+  sparksBalance: number;
   isFrozen: boolean;
+  freezeReason?: string | null;
   updatedAt?: string;
 }
 
 export interface WalletConfig {
   coinName: string;
-  coinsPerBdt: number;
+  sparksName: string;
+  bdtPerCoin: number;
+  sparksPerCoin: number;
   bkashNumber: string;
   minTopupBdt: number;
   maxTopupBdt: number;
   pendingExpiryHours: number;
   maxPendingRequests: number;
+  withdrawMode?: WithdrawMode;
+  isWithdrawOpen?: boolean;
+  withdrawLaunchAt?: string;
+  minWithdrawBdt?: number;
+  maxWithdrawBdt?: number;
+  minWithdrawCoins?: number;
+  maxWithdrawCoins?: number;
+  withdrawFeePercent?: number;
+  maxPendingWithdrawRequests?: number;
 }
 
 export interface ActiveCoinBan {
@@ -338,8 +363,9 @@ export interface TopUpRequestItem {
   _id: string;
   senderNumber: string;
   trxId: string;
+  currency?: "COIN";
   amountBdt: number;
-  coinsPerBdt: number;
+  bdtPerCoin?: number;
   requestedCoins: number;
   approvedCoins?: number | null;
   status: TopUpStatus;
@@ -349,8 +375,28 @@ export interface TopUpRequestItem {
   createdAt: string;
 }
 
+export interface WithdrawRequestItem {
+  _id: string;
+  method: "bkash";
+  currency?: "COIN";
+  receiverNumber: string;
+  requestedCoins: number;
+  bdtPerCoin?: number;
+  grossBdt: number;
+  feePercent: number;
+  feeBdt: number;
+  netPayoutBdt: number;
+  status: WithdrawStatus;
+  payoutTrxId?: string | null;
+  adminNote?: string | null;
+  reviewedAt?: string | null;
+  cancelledAt?: string | null;
+  createdAt: string;
+}
+
 export interface CoinLedgerItem {
   _id: string;
+  currency?: WalletCurrency | "LEGACY";
   type: LedgerEntryType;
   amount: number;
   balanceAfter: number;
@@ -364,6 +410,7 @@ export interface MyWalletPayload {
   config: WalletConfig;
   activeBan: ActiveCoinBan | null;
   topupRequests: TopUpRequestItem[];
+  withdrawRequests?: WithdrawRequestItem[];
   ledger: CoinLedgerItem[];
 }
 
@@ -371,6 +418,13 @@ export interface SubmitTopUpPayload {
   senderNumber: string;
   trxId: string;
   amountBdt: number;
+  deviceId: string;
+  idempotencyKey: string;
+}
+
+export interface SubmitWithdrawPayload {
+  receiverNumber: string;
+  amountCoins: number;
   deviceId: string;
   idempotencyKey: string;
 }
@@ -448,7 +502,9 @@ export interface GiveawayItem {
   prizeSummary: string;
   efootballId?: string | null;
   gameplanScreenshot?: string | null;
+  currencyMode?: GiveawayCurrencyMode;
   entryPriceSparks: number;
+  entryPriceCoins?: number;
   maxEntriesPerUser?: number | null;
   maxEntriesPerRequest: number;
   winnerCount: number;
@@ -464,12 +520,16 @@ export interface GiveawayItem {
 
 export interface GiveawayDetailItem extends GiveawayItem {
   myTotalCostSparks: number;
+  myTotalCostCoins?: number;
   myTickets: Array<{
     _id: string;
     entryCount: number;
     ticketStart: number;
     ticketEnd: number;
+    paidCurrency?: WalletCurrency | null;
+    paidAmount?: number;
     totalCostSparks: number;
+    totalCostCoins?: number;
     createdAt: string;
   }>;
   officialRulesNotice: string;
@@ -491,7 +551,8 @@ export interface DailyBonusStatus {
   freezeCredits: number;
   totalClaimedDays: number;
   totalSparksEarned: number;
-  walletBalance: number;
+  coinBalance: number;
+  sparksBalance: number;
 }
 
 export interface ReferralSummary {
@@ -518,4 +579,23 @@ export interface ReferralSummary {
     createdAt: string;
     confirmedAt?: string | null;
   }>;
+}
+
+export interface AppReleaseInfo {
+  id: string;
+  platform: "android" | "ios";
+  versionCode: number;
+  versionName: string;
+  downloadUrl: string;
+  fileSize: number;
+  sha256: string;
+  changelog: string;
+  forceUpdate: boolean;
+  releasedAt?: string | null;
+}
+
+export interface AppVersionCheckData {
+  hasUpdate: boolean;
+  forceUpdate: boolean;
+  latest: AppReleaseInfo | null;
 }

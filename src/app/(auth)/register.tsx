@@ -111,6 +111,11 @@ export default function RegisterScreen() {
       setFormError("Name cannot contain emojis.");
       return;
     }
+    if (name.trim().length > 24) {
+      hapticWarning();
+      setFormError("Full name must be at most 24 characters.");
+      return;
+    }
     if (!checks.length || !checks.number || !checks.upper) {
       hapticWarning();
       setFormError("Password must be 8+ chars with 1 number and 1 uppercase.");
@@ -173,7 +178,8 @@ export default function RegisterScreen() {
               label="Full Name (optional)"
               placeholder="Enter your full name"
               value={name}
-              onChangeText={setName}
+              onChangeText={(value) => setName(value.slice(0, 24))}
+              maxLength={24}
               textContentType="name"
             />
             <AuthInput

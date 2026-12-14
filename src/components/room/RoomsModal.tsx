@@ -189,7 +189,7 @@ export function RoomsModal({
           bounces={false}
           contentContainerStyle={styles.formWrap}
         >
-          <Text style={styles.fieldLabel}>eFootball Room ID (Digits only)</Text>
+          <Text style={styles.fieldLabel}>eFootball Room ID</Text>
           <TextInput
             value={roomId}
             onChangeText={(text) => {

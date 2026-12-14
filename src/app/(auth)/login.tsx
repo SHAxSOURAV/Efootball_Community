@@ -17,7 +17,7 @@ import { PrimaryButton } from "@/components/auth/PrimaryButton";
 import { useLegalBundle } from "@/hooks/useLegalBundle";
 import { authService } from "@/services/authService";
 import { useAuthStore } from "@/store/authStore";
-import { COLORS, RADII, SPACING } from "@/theme/tokens";
+import { COLORS, SPACING } from "@/theme/tokens";
 import { ApiErrorPayload, LegalDocType } from "@/types";
 import { hapticError, hapticLight, hapticSuccess } from "@/utils/haptics";
 
@@ -30,12 +30,14 @@ export default function LoginScreen() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
+  const [unactivatedEmail, setUnactivatedEmail] = useState<string | null>(null);
   const [viewerDoc, setViewerDoc] = useState<LegalDocType | null>(null);
 
   const loginMutation = useMutation({
     mutationFn: authService.signIn,
     onSuccess: async (res) => {
       hapticSuccess();
+      setUnactivatedEmail(null);
       await setSession({
         accessToken: res.data.accessToken,
         refreshToken: res.data.refreshToken,
@@ -46,9 +48,30 @@ export default function LoginScreen() {
       });
       router.replace("/(tabs)");
     },
+    onError: (err: ApiErrorPayload, variables) => {
+      hapticError();
+      const needsActivation =
+        err.code === "ACCOUNT_NOT_ACTIVATED" ||
+        err.message?.toLowerCase().includes("activate your account");
+      setUnactivatedEmail(needsActivation ? variables.email : null);
+      setFormError(err.message || "Invalid email or password");
+    },
+  });
+
+  const sendActivationMutation = useMutation({
+    mutationFn: authService.resendOtp,
+    onSuccess: (_res, targetEmail) => {
+      hapticSuccess();
+      router.push({
+        pathname: "/(auth)/verify-otp",
+        params: { email: targetEmail, mode: "activation" },
+      });
+    },
     onError: (err: ApiErrorPayload) => {
       hapticError();
-      setFormError(err.message || "Invalid email or password");
+      setFormError(
+        err.message || "Could not send activation code. Please try again."
+      );
     },
   });
 
@@ -60,7 +83,21 @@ export default function LoginScreen() {
       return;
     }
     setFormError(null);
+    setUnactivatedEmail(null);
     loginMutation.mutate({ email: cleanedEmail, password });
+  };
+
+  const handleOpenVerifyScreen = (initialCooldown?: "0") => {
+    if (!unactivatedEmail) return;
+    hapticLight();
+    router.push({
+      pathname: "/(auth)/verify-otp",
+      params: {
+        email: unactivatedEmail,
+        mode: "activation",
+        ...(initialCooldown ? { initialCooldown } : {}),
+      },
+    });
   };
 
   return (
@@ -90,7 +127,12 @@ export default function LoginScreen() {
               label="Email"
               placeholder="name@example.com"
               value={email}
-              onChangeText={setEmail}
+              onChangeText={(text) => {
+                setEmail(text);
+                if (unactivatedEmail) {
+                  setUnactivatedEmail(null);
+                }
+              }}
               autoCapitalize="none"
               autoCorrect={false}
               keyboardType="email-address"
@@ -119,12 +161,33 @@ export default function LoginScreen() {
             {formError ? <Text style={styles.errorText}>{formError}</Text> : null}
 
             <PrimaryButton
-              title="Log In"
-              onPress={handleLogin}
-              loading={loginMutation.isPending}
-              disabled={!email.trim() || !password}
+              title={unactivatedEmail ? "Send Activation Code" : "Log In"}
+              onPress={
+                unactivatedEmail
+                  ? () => sendActivationMutation.mutate(unactivatedEmail)
+                  : handleLogin
+              }
+              loading={
+                unactivatedEmail
+                  ? sendActivationMutation.isPending
+                  : loginMutation.isPending
+              }
+              disabled={unactivatedEmail ? false : !email.trim() || !password}
               style={styles.cta}
             />
+
+            {unactivatedEmail ? (
+              <TouchableOpacity
+                onPress={() => handleOpenVerifyScreen("0")}
+                hitSlop={8}
+                style={styles.alreadyCodeBtn}
+              >
+                <Text style={styles.alreadyCodeText}>
+                  Already have a 6-digit code?{" "}
+                  <Text style={styles.alreadyCodeAccent}>Verify now</Text>
+                </Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
 
           <View style={styles.footer}>
@@ -224,6 +287,19 @@ const styles = StyleSheet.create({
     color: COLORS.brandPrimary,
     fontWeight: "500",
     marginBottom: SPACING.md,
+  },
+  alreadyCodeBtn: {
+    marginTop: SPACING.md,
+    paddingVertical: 6,
+    alignItems: "center",
+  },
+  alreadyCodeText: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+  },
+  alreadyCodeAccent: {
+    color: COLORS.brandPrimary,
+    fontWeight: "700",
   },
   cta: {
     marginTop: SPACING.sm,

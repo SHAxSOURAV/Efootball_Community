@@ -1,7 +1,7 @@
 import { StyleSheet, View } from "react-native";
 import { Tabs } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Gavel, Gift, Home, User } from "lucide-react-native";
+import { Gift, Home, Store, User } from "lucide-react-native";
 import { COLORS } from "@/theme/tokens";
 import { hapticSelection } from "@/utils/haptics";
 
@@ -73,12 +73,12 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
-        name="auction"
+        name="market"
         options={{
-          title: "Auction",
+          title: "Buy & Sell",
           headerShown: false,
           tabBarIcon: ({ color, size }) => (
-            <Gavel color={color} size={size} strokeWidth={1.75} />
+            <Store color={color} size={size} strokeWidth={1.75} />
           ),
         }}
       />

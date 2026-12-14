@@ -13,7 +13,10 @@ export interface GiveawayListResponse {
   data: GiveawayItem[];
   meta: {
     coinName: string;
-    walletBalance: number;
+    sparksName?: string;
+    sparksPerCoin?: number;
+    coinBalance: number;
+    sparksBalance: number;
     officialRulesNotice: string;
   };
 }
@@ -37,6 +40,7 @@ export const giveawayService = {
     id: string,
     payload: {
       entryCount: number;
+      payWith?: "SPARKS" | "COIN";
       idempotencyKey: string;
       deviceId?: string | null;
       userEfootballId?: string | null;
@@ -46,7 +50,8 @@ export const giveawayService = {
       ApiResponse<{
         entry: Record<string, unknown>;
         myEntries: number;
-        walletBalance: number;
+        coinBalance: number;
+        sparksBalance: number;
         officialRulesNotice: string;
         replayed: boolean;
       }>

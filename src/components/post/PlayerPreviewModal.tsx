@@ -2,7 +2,6 @@ import {
   ActivityIndicator,
   Alert,
   Image,
-  Modal,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -12,6 +11,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ban, MessageCircle, UserCheck, UserPlus, X } from "lucide-react-native";
 import { PrimaryButton } from "@/components/auth/PrimaryButton";
+import { DismissableModal } from "@/components/common/DismissableModal";
 import { userService } from "@/services/userService";
 import { COLORS, RADII, SPACING } from "@/theme/tokens";
 import { PostAuthor, PublicPlayerProfile } from "@/types";
@@ -165,14 +165,12 @@ export function PlayerPreviewModal({
   };
 
   return (
-    <Modal
+    <DismissableModal
       visible={Boolean(author)}
-      transparent
       animationType="fade"
-      onRequestClose={onClose}
+      onClose={onClose}
     >
-      <View style={styles.backdrop}>
-        <SafeAreaView style={styles.sheetWrap} edges={["bottom"]}>
+      <SafeAreaView style={styles.sheetWrap} edges={["bottom"]}>
           {author ? (
             <View style={styles.sheet}>
               <TouchableOpacity
@@ -356,17 +354,11 @@ export function PlayerPreviewModal({
             </View>
           ) : null}
         </SafeAreaView>
-      </View>
-    </Modal>
+    </DismissableModal>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: COLORS.backdrop,
-    justifyContent: "flex-end",
-  },
   sheetWrap: { width: "100%" },
   sheet: {
     backgroundColor: COLORS.bgPrimary,

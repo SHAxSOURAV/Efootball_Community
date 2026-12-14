@@ -181,6 +181,14 @@ export function CommentsModal({
       }
 
       if (postId) onCommentAdded(postId);
+      const earned = created.promoSparksEarned ?? 0;
+      if (earned > 0) {
+        void queryClient.invalidateQueries({ queryKey: ["my-wallet"] });
+        Alert.alert(
+          "Sparks Earned",
+          `+${earned} Sparks credited to your wallet.`
+        );
+      }
     },
     onError: (err: unknown) => {
       hapticError();

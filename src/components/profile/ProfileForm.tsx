@@ -251,6 +251,11 @@ export function ProfileForm({
       setLocalError("Name cannot contain emojis.");
       return;
     }
+    if (name.trim().length > 24) {
+      hapticWarning();
+      setLocalError("Full name must be at most 24 characters.");
+      return;
+    }
     if (containsEmoji(favoritePlayer)) {
       hapticWarning();
       setLocalError("Favorite player cannot contain emojis.");
@@ -341,10 +346,16 @@ export function ProfileForm({
         label="Full Name"
         placeholder="Enter your full name"
         value={name}
+        maxLength={24}
         onChangeText={(value) => {
           setNameEdited(true);
-          setName(value);
+          setName(value.slice(0, 24));
         }}
+        error={
+          name.trim().length > 24
+            ? "Full name must be at most 24 characters."
+            : null
+        }
       />
 
       <AuthInput

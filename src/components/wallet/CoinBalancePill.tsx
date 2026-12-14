@@ -1,16 +1,19 @@
 import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { Plus } from "lucide-react-native";
+import { CoinLogo } from "@/components/wallet/CoinLogo";
 import { SparksLogo } from "@/components/wallet/SparksLogo";
 import { COLORS, RADII } from "@/theme/tokens";
 
 interface CoinBalancePillProps {
-  balance?: number;
+  coinBalance?: number;
+  sparksBalance?: number;
   loading?: boolean;
   onPress: () => void;
 }
 
 export function CoinBalancePill({
-  balance = 0,
+  coinBalance = 0,
+  sparksBalance = 0,
   loading = false,
   onPress,
 }: CoinBalancePillProps) {
@@ -20,12 +23,24 @@ export function CoinBalancePill({
       onPress={onPress}
       style={styles.pill}
       accessibilityRole="button"
-      accessibilityLabel={`Coin balance ${balance}. Tap to open wallet`}
+      accessibilityLabel={`COIN ${coinBalance}, Sparks ${sparksBalance}. Tap to open wallet`}
     >
-      <SparksLogo size={14} badge badgeSize={24} />
-      <Text style={styles.amount}>
-        {loading ? "…" : balance.toLocaleString()}
-      </Text>
+      <View style={styles.segment}>
+        <CoinLogo size={12} badge badgeSize={20} />
+        <Text style={styles.amount}>
+          {loading ? "…" : coinBalance.toLocaleString()}
+        </Text>
+      </View>
+
+      <View style={styles.sep} />
+
+      <View style={styles.segment}>
+        <SparksLogo size={12} badge badgeSize={20} badgeColor={COLORS.bgPrimary} />
+        <Text style={styles.amount}>
+          {loading ? "…" : sparksBalance.toLocaleString()}
+        </Text>
+      </View>
+
       <View style={styles.plusWrap}>
         <Plus size={12} color={COLORS.textPrimary} strokeWidth={2.4} />
       </View>
@@ -39,13 +54,24 @@ const styles = StyleSheet.create({
     alignItems: "center",
     backgroundColor: COLORS.bgSurface,
     borderRadius: RADII.pill,
-    paddingLeft: 6,
-    paddingRight: 8,
+    paddingLeft: 5,
+    paddingRight: 7,
     paddingVertical: 5,
     gap: 6,
   },
+  segment: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  sep: {
+    width: 1,
+    height: 12,
+    backgroundColor: COLORS.textMutedSpec,
+    opacity: 0.35,
+  },
   amount: {
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: "800",
     color: COLORS.textPrimary,
     fontVariant: ["tabular-nums"],

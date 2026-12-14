@@ -1,6 +1,9 @@
 import { AppStateStatus } from "react-native";
 import { io, Socket } from "socket.io-client";
-import { refreshAccessToken } from "@/services/api";
+import {
+  refreshAccessToken,
+  registerSessionInvalidatedHandler,
+} from "@/services/tokenRefresh";
 import { useAuthStore } from "@/store/authStore";
 
 const SOCKET_URL =
@@ -142,3 +145,5 @@ export function disconnectChatSocket(): void {
     socketInstance = null;
   }
 }
+
+registerSessionInvalidatedHandler("chat-socket", disconnectChatSocket);

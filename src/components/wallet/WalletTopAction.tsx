@@ -8,7 +8,7 @@ import { useWalletModalStore } from "@/store/walletModalStore";
 import { hapticLight } from "@/utils/haptics";
 
 /**
- * Shared upper-right Sparks balance pill mounted on the Auction and Giveaway tabs.
+ * Shared upper-right dual-currency (COIN & Sparks) balance pill mounted on the Auction and Giveaway tabs.
  */
 export function WalletTopAction() {
   const openWallet = useWalletModalStore((s) => s.openWallet);
@@ -21,7 +21,8 @@ export function WalletTopAction() {
 
   return (
     <CoinBalancePill
-      balance={walletQuery.data?.wallet?.balance ?? 0}
+      coinBalance={walletQuery.data?.wallet?.coinBalance ?? 0}
+      sparksBalance={walletQuery.data?.wallet?.sparksBalance ?? 0}
       loading={walletQuery.isLoading}
       onPress={() => {
         hapticLight();
@@ -33,7 +34,7 @@ export function WalletTopAction() {
 }
 
 /**
- * Single global WalletModal host so any screen or insufficient-Sparks sheet
+ * Single global WalletModal host so any screen or insufficient-balance sheet
  * can open the Wallet directly on the Top Up tab without duplicate Modals.
  */
 export function WalletModalHost() {

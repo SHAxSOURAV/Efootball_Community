@@ -1,11 +1,10 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from "axios";
 import { appQueryClient } from "@/services/queryClient";
-import { disconnectChatSocket } from "@/services/socketClient";
+import { API_BASE_URL, refreshAccessToken } from "@/services/tokenRefresh";
 import { useAuthStore } from "@/store/authStore";
-import { ApiErrorPayload, ApiResponse, AuthSessionData } from "@/types";
+import { ApiErrorPayload } from "@/types";
 
-export const API_BASE_URL =
-  process.env.EXPO_PUBLIC_API_URL || "http://localhost:8001/api/v1";
+export { API_BASE_URL, refreshAccessToken };
 
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
@@ -25,50 +24,6 @@ export function setAuthToken(token: string | null) {
 
 interface RetriableRequestConfig extends InternalAxiosRequestConfig {
   _retry?: boolean;
-}
-
-// Single-flight promise prevents duplicate /refresh-token calls under parallel 401s or socket reconnects
-let refreshPromise: Promise<string | null> | null = null;
-
-async function performRefreshAccessToken(): Promise<string | null> {
-  const { refreshToken, setSession, clearSession } = useAuthStore.getState();
-  if (!refreshToken) {
-    disconnectChatSocket();
-    await clearSession();
-    return null;
-  }
-
-  try {
-    const res = await axios.post<ApiResponse<AuthSessionData>>(
-      `${API_BASE_URL}/auth/refresh-token`,
-      { refreshToken },
-      { timeout: 10000 }
-    );
-    const data = res.data?.data;
-    if (data?.accessToken) {
-      await setSession({
-        accessToken: data.accessToken,
-        refreshToken: data.refreshToken,
-      });
-      return data.accessToken;
-    }
-    disconnectChatSocket();
-    await clearSession();
-    return null;
-  } catch {
-    disconnectChatSocket();
-    await clearSession();
-    return null;
-  }
-}
-
-export function refreshAccessToken(): Promise<string | null> {
-  if (!refreshPromise) {
-    refreshPromise = performRefreshAccessToken().finally(() => {
-      refreshPromise = null;
-    });
-  }
-  return refreshPromise;
 }
 
 apiClient.interceptors.request.use((config) => {

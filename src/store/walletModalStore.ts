@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-export type WalletModalTab = "history" | "topup" | "terms";
+export type WalletModalTab = "history" | "topup" | "withdraw" | "terms";
 
 interface WalletModalState {
   visible: boolean;

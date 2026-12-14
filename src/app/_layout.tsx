@@ -12,6 +12,7 @@ import { AppState } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ReconsentModal } from "@/components/auth/ReconsentModal";
 import { AnimatedSplashOverlay } from "@/components/common/AnimatedSplashOverlay";
+import { AppUpdateModal } from "@/components/common/AppUpdateModal";
 import { BlockingAnnouncementModal } from "@/components/common/BlockingAnnouncementModal";
 import {
   InAppNotificationBanner,
@@ -433,6 +434,23 @@ function ChatSocketSync() {
       void queryClient.invalidateQueries({ queryKey: ["my-wallet"] });
     };
 
+    const onMarketplaceUpdated = (payload: { threadId?: string }) => {
+      void queryClient.invalidateQueries({ queryKey: ["marketplace-threads"] });
+      void queryClient.invalidateQueries({ queryKey: ["my-wallet"] });
+      void queryClient.invalidateQueries({ queryKey: ["marketplace-listings"] });
+      if (payload?.threadId) {
+        void queryClient.invalidateQueries({
+          queryKey: ["marketplace-thread", payload.threadId],
+        });
+      }
+    };
+
+    const onMarketplaceListingUnavailable = () => {
+      void queryClient.invalidateQueries({ queryKey: ["marketplace-listings"] });
+      void queryClient.invalidateQueries({ queryKey: ["marketplace-listing-detail"] });
+      void queryClient.invalidateQueries({ queryKey: ["my-marketplace-listings"] });
+    };
+
     const appStateSub = AppState.addEventListener("change", (nextState) => {
       handleSocketAppState(nextState);
       if (nextState === "active") {
@@ -457,6 +475,9 @@ function ChatSocketSync() {
     socket.on("notification", onNotification);
     socket.on("announcement:updated", onAnnouncementUpdated);
     socket.on("giveaway:updated", onGiveawayUpdated);
+    socket.on("marketplace:message", onMarketplaceUpdated);
+    socket.on("marketplace:order_updated", onMarketplaceUpdated);
+    socket.on("marketplace:listing_unavailable", onMarketplaceListingUnavailable);
 
     return () => {
       appStateSub.remove();
@@ -471,6 +492,9 @@ function ChatSocketSync() {
       socket.off("notification", onNotification);
       socket.off("announcement:updated", onAnnouncementUpdated);
       socket.off("giveaway:updated", onGiveawayUpdated);
+      socket.off("marketplace:message", onMarketplaceUpdated);
+      socket.off("marketplace:order_updated", onMarketplaceUpdated);
+      socket.off("marketplace:listing_unavailable", onMarketplaceListingUnavailable);
     };
   }, [hydrated, hasSession, queryClient]);
 
@@ -509,10 +533,12 @@ export default function RootLayout() {
           <Stack.Screen name="edit-profile" options={{ headerShown: false }} />
           <Stack.Screen name="profile" options={{ headerShown: false }} />
           <Stack.Screen name="chat" options={{ headerShown: false }} />
+          <Stack.Screen name="marketplace" options={{ headerShown: false }} />
           <Stack.Screen name="announcements" options={{ headerShown: false }} />
         </Stack>
         <ReconsentModal />
         <BlockingAnnouncementModal />
+        <AppUpdateModal ready={hydrated && splashDone} />
         <InAppNotificationBanner />
         <WalletModalHost />
         {!splashDone ? (

@@ -21,7 +21,7 @@ export const rewardsService = {
       ApiResponse<{
         rewardSparks: number;
         streakDay: number;
-        walletBalance: number;
+        sparksBalance: number;
       }>
     >("/rewards/daily-bonus/claim", deviceId ? { deviceId } : {});
     return res.data;
