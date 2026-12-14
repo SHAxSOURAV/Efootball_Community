@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { Eye, Send, Users, X } from "lucide-react";
 import { adminAnnouncementService } from "@/services/admin_api";
 import {
@@ -54,6 +54,7 @@ export function AnnouncementComposerModal({
     AnnouncementTargetUserOption[]
   >([]);
   const [userSearch, setUserSearch] = useState("");
+  const [debouncedUserSearch, setDebouncedUserSearch] = useState("");
   const [publishAtLocal, setPublishAtLocal] = useState("");
   const [expiresAtLocal, setExpiresAtLocal] = useState("");
   const [requireReack, setRequireReack] = useState(false);
@@ -65,6 +66,8 @@ export function AnnouncementComposerModal({
     if (!open) return;
     setPreviewMode(false);
     setErrorMsg(null);
+    setUserSearch("");
+    setDebouncedUserSearch("");
     if (editing) {
       setTitle(editing.title);
       setContent(editing.content);
@@ -122,10 +125,20 @@ export function AnnouncementComposerModal({
     enabled: open,
   });
 
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedUserSearch(userSearch.trim());
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [userSearch]);
+
   const userSearchQuery = useQuery({
-    queryKey: ["announcement-user-search", userSearch],
-    queryFn: () => adminAnnouncementService.searchUsers(userSearch),
+    queryKey: ["announcement-user-search", debouncedUserSearch],
+    queryFn: ({ signal }) =>
+      adminAnnouncementService.searchUsers(debouncedUserSearch, signal),
     enabled: open && audience === "custom",
+    placeholderData: keepPreviousData,
+    staleTime: 30_000,
   });
 
   const saveMutation = useMutation({
@@ -384,48 +397,100 @@ export function AnnouncementComposerModal({
                       />
                       {selectedUsers.length > 0 ? (
                         <div className="flex flex-wrap gap-1.5 mt-2">
-                          {selectedUsers.map((u) => (
-                            <span
-                              key={u._id}
-                              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-canvas text-ink text-[11px] font-semibold"
-                            >
-                              {u.email || u.name}
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setSelectedUsers((prev) =>
-                                    prev.filter((x) => x._id !== u._id)
-                                  )
-                                }
-                                className="text-ink-secondary hover:text-brand"
+                          {selectedUsers.map((u) => {
+                            const initial = (
+                              u.name?.[0] ||
+                              u.email?.[0] ||
+                              "U"
+                            ).toUpperCase();
+                            return (
+                              <span
+                                key={u._id}
+                                className="inline-flex items-center gap-1.5 pl-1 pr-2.5 py-0.5 rounded-full bg-canvas text-ink text-[11px] font-semibold"
                               >
-                                ×
-                              </button>
-                            </span>
-                          ))}
+                                <span className="w-5 h-5 rounded-full bg-surface overflow-hidden flex items-center justify-center shrink-0">
+                                  {u.profile_image ? (
+                                    <img
+                                      src={u.profile_image}
+                                      alt={u.name || u.email}
+                                      width={20}
+                                      height={20}
+                                      className="w-5 h-5 object-cover"
+                                    />
+                                  ) : (
+                                    <span className="text-[9px] font-extrabold text-brand">
+                                      {initial}
+                                    </span>
+                                  )}
+                                </span>
+                                <span className="truncate max-w-[140px]">
+                                  {u.name && u.name !== u._id
+                                    ? u.name
+                                    : u.email || u._id}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setSelectedUsers((prev) =>
+                                      prev.filter((x) => x._id !== u._id)
+                                    )
+                                  }
+                                  className="text-ink-secondary hover:text-brand"
+                                >
+                                  ×
+                                </button>
+                              </span>
+                            );
+                          })}
                         </div>
                       ) : null}
 
                       {(userSearchQuery.data?.data ?? []).length > 0 ? (
-                        <div className="mt-2 max-h-28 overflow-y-auto rounded-xl bg-canvas divide-y divide-surface">
-                          {(userSearchQuery.data?.data ?? []).map((u) => (
-                            <button
-                              key={u._id}
-                              type="button"
-                              onClick={() => addUser(u)}
-                              className="w-full text-left px-3 py-2 text-xs hover:bg-surface/50 flex items-center justify-between"
-                            >
-                              <span className="font-semibold text-ink">
-                                {u.name}{" "}
-                                <span className="text-ink-secondary font-normal">
-                                  ({u.email})
+                        <div className="mt-2 max-h-40 overflow-y-auto rounded-xl bg-canvas divide-y divide-surface">
+                          {(userSearchQuery.data?.data ?? []).map((u) => {
+                            const initial = (
+                              u.name?.[0] ||
+                              u.email?.[0] ||
+                              "U"
+                            ).toUpperCase();
+                            return (
+                              <button
+                                key={u._id}
+                                type="button"
+                                onClick={() => addUser(u)}
+                                className="w-full text-left px-3 py-2 text-xs hover:bg-surface/50 flex items-center justify-between gap-2"
+                              >
+                                <span className="flex items-center gap-2.5 min-w-0">
+                                  <span className="w-7 h-7 rounded-full bg-surface overflow-hidden flex items-center justify-center shrink-0">
+                                    {u.profile_image ? (
+                                      <img
+                                        src={u.profile_image}
+                                        alt={u.name || u.email}
+                                        width={28}
+                                        height={28}
+                                        className="w-7 h-7 object-cover"
+                                      />
+                                    ) : (
+                                      <span className="text-[10px] font-extrabold text-brand">
+                                        {initial}
+                                      </span>
+                                    )}
+                                  </span>
+                                  <span className="min-w-0">
+                                    <span className="block font-semibold text-ink truncate">
+                                      {u.name}
+                                    </span>
+                                    <span className="block text-[11px] text-ink-secondary font-normal truncate">
+                                      {u.email}
+                                    </span>
+                                  </span>
                                 </span>
-                              </span>
-                              <span className="text-[11px] font-semibold text-ink-secondary">
-                                {u.role}
-                              </span>
-                            </button>
-                          ))}
+                                <span className="text-[11px] font-semibold text-ink-secondary shrink-0">
+                                  {u.role}
+                                </span>
+                              </button>
+                            );
+                          })}
                         </div>
                       ) : null}
                     </div>

@@ -273,16 +273,20 @@ export const adminStatsService = {
 };
 
 export const adminUserService = {
-  getUsers: async (params: {
-    page?: number;
-    limit?: number;
-    searchTerm?: string;
-    status?: string;
-    role?: string;
-  }) => {
+  getUsers: async (
+    params: {
+      page?: number;
+      limit?: number;
+      searchTerm?: string;
+      status?: string;
+      role?: string;
+      skipCount?: boolean;
+    },
+    signal?: AbortSignal
+  ) => {
     const res = await adminClient.get<ApiResponse<AdminUserRecord[]>>(
       "/admin/users",
-      { params }
+      { params, signal }
     );
     return res.data;
   },
@@ -628,10 +632,13 @@ export const adminAnnouncementService = {
     return res.data;
   },
 
-  searchUsers: async (q: string) => {
+  searchUsers: async (q: string, signal?: AbortSignal) => {
     const res = await adminClient.get<
       ApiResponse<AnnouncementTargetUserOption[]>
-    >("/admin/announcements/users/search", { params: { q, limit: 15 } });
+    >("/admin/announcements/users/search", {
+      params: { q, limit: 15 },
+      signal,
+    });
     return res.data;
   },
 

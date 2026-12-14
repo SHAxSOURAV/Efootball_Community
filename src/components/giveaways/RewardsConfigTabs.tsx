@@ -3,7 +3,9 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Loader2, Trash2 } from "lucide-react";
+import { UserSearchPicker } from "@/components/UserSearchPicker";
 import { adminRewardsService } from "@/services/admin_api";
+import type { AdminUserRecord } from "@/types";
 
 export function DailyBonusConfigPanel() {
   const queryClient = useQueryClient();
@@ -20,6 +22,8 @@ export function DailyBonusConfigPanel() {
   );
   const [dayRewards, setDayRewards] = useState<number[]>([1, 2, 3, 4, 5, 6, 7]);
   const [restoreAuthId, setRestoreAuthId] = useState("");
+  const [restoreSelectedUser, setRestoreSelectedUser] =
+    useState<AdminUserRecord | null>(null);
   const [restoreStreak, setRestoreStreak] = useState("");
   const [restoreFreeze, setRestoreFreeze] = useState("1");
   const [restoreNote, setRestoreNote] = useState("");
@@ -61,6 +65,7 @@ export function DailyBonusConfigPanel() {
     onSuccess: () => {
       setMsg("User streak updated.");
       setRestoreAuthId("");
+      setRestoreSelectedUser(null);
       setRestoreStreak("");
       setRestoreNote("");
     },
@@ -175,11 +180,15 @@ export function DailyBonusConfigPanel() {
 
       <div className="p-6 rounded-2xl bg-surface/70 space-y-4">
         <h3 className="text-base font-bold text-ink">Restore Streak / Grant Freeze</h3>
-        <input
+        <UserSearchPicker
           value={restoreAuthId}
-          onChange={(e) => setRestoreAuthId(e.target.value)}
-          placeholder="Target Auth ID"
-          className="w-full px-3.5 py-2.5 rounded-xl bg-canvas text-xs text-ink outline-none"
+          selectedUser={restoreSelectedUser}
+          onSelect={(user, idValue) => {
+            setRestoreSelectedUser(user);
+            setRestoreAuthId(user?.authId || idValue);
+          }}
+          placeholder="Search player by full name or email..."
+          required={false}
         />
         <div className="grid grid-cols-2 gap-3">
           <input

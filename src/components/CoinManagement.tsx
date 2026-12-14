@@ -20,8 +20,10 @@ import {
   XCircle,
 } from "lucide-react";
 import { BkashConfigBar } from "@/components/BkashConfigBar";
+import { UserSearchPicker } from "@/components/UserSearchPicker";
 import { adminCoinService } from "@/services/admin_api";
 import type {
+  AdminUserRecord,
   CoinBanRecord,
   ReconciliationReport,
   TopUpRequestRecord,
@@ -86,6 +88,8 @@ export function CoinManagement() {
 
   const [reassignTarget, setReassignTarget] = useState<TopUpRequestRecord | null>(null);
   const [reassignUserId, setReassignUserId] = useState("");
+  const [reassignSelectedUser, setReassignSelectedUser] =
+    useState<AdminUserRecord | null>(null);
   const [reassignNote, setReassignNote] = useState("");
 
   // Time-Based Fraud Ban modal state
@@ -114,6 +118,8 @@ export function CoinManagement() {
   // Manual adjustment modal state
   const [adjustOpen, setAdjustOpen] = useState(false);
   const [adjustAuthId, setAdjustAuthId] = useState("");
+  const [adjustSelectedUser, setAdjustSelectedUser] =
+    useState<AdminUserRecord | null>(null);
   const [adjustAmount, setAdjustAmount] = useState("");
   const [adjustCurrency, setAdjustCurrency] = useState<"COIN" | "SPARKS">("COIN");
   const [adjustUnfreeze, setAdjustUnfreeze] = useState(false);
@@ -234,6 +240,8 @@ export function CoinManagement() {
     }) => adminCoinService.reassignTopUp(id, { targetUserId, adminNote }),
     onSuccess: () => {
       setReassignTarget(null);
+      setReassignUserId("");
+      setReassignSelectedUser(null);
       notify("ok", "Pending TrxID claim reassigned.");
       invalidateCoinQueries();
     },
@@ -279,6 +287,7 @@ export function CoinManagement() {
     onSuccess: () => {
       setAdjustOpen(false);
       setAdjustAuthId("");
+      setAdjustSelectedUser(null);
       setAdjustAmount("");
       setAdjustCurrency("COIN");
       setAdjustUnfreeze(false);
@@ -1247,19 +1256,24 @@ export function CoinManagement() {
               <h2 className="text-lg font-extrabold text-ink">Reassign Pending TrxID</h2>
               <button
                 type="button"
-                onClick={() => setReassignTarget(null)}
+                onClick={() => {
+                  setReassignTarget(null);
+                  setReassignUserId("");
+                  setReassignSelectedUser(null);
+                }}
                 className="w-9 h-9 rounded-full bg-surface flex items-center justify-center"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <input
-              type="text"
+            <UserSearchPicker
               value={reassignUserId}
-              onChange={(e) => setReassignUserId(e.target.value)}
-              placeholder="Rightful owner User ID or Auth ID..."
-              className="w-full h-11 px-4 rounded-2xl bg-surface text-sm text-ink outline-none"
-              required
+              selectedUser={reassignSelectedUser}
+              onSelect={(user, idValue) => {
+                setReassignSelectedUser(user);
+                setReassignUserId(user?.profileId || user?.authId || idValue);
+              }}
+              placeholder="Search owner by full name, email, or paste ID..."
             />
             <input
               type="text"
@@ -1548,6 +1562,10 @@ export function CoinManagement() {
           <form
             onSubmit={(e) => {
               e.preventDefault();
+              if (!adjustAuthId.trim()) {
+                notify("err", "Please search and select a target user first.");
+                return;
+              }
               const parsed = Number(adjustAmount);
               if (!Number.isInteger(parsed) || parsed === 0) {
                 notify("err", "Amount must be a non-zero integer.");
@@ -1571,20 +1589,25 @@ export function CoinManagement() {
               </div>
               <button
                 type="button"
-                onClick={() => setAdjustOpen(false)}
+                onClick={() => {
+                  setAdjustOpen(false);
+                  setAdjustAuthId("");
+                  setAdjustSelectedUser(null);
+                }}
                 className="w-9 h-9 rounded-full bg-surface flex items-center justify-center"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <input
-              type="text"
+            <UserSearchPicker
               value={adjustAuthId}
-              onChange={(e) => setAdjustAuthId(e.target.value)}
-              placeholder="Target User Auth ID"
-              className="w-full h-11 px-4 rounded-2xl bg-surface text-sm text-ink outline-none"
-              required
+              selectedUser={adjustSelectedUser}
+              onSelect={(user, idValue) => {
+                setAdjustSelectedUser(user);
+                setAdjustAuthId(user?.authId || idValue);
+              }}
+              placeholder="Search user by full name or email..."
             />
             <div className="grid grid-cols-2 gap-3">
               <input

@@ -475,6 +475,7 @@ export interface AnnouncementTargetUserOption {
   name: string;
   email: string;
   role: string;
+  profile_image?: string | null;
 }
 
 export interface CreateAnnouncementPayload {
