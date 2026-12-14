@@ -32,5 +32,9 @@ class ManageUserStatusPayload(BaseModel):
     )
 
 
+class ManageUserStatusSchema(BaseModel):
+    body: ManageUserStatusPayload
+
+
 class AdminValidation:
-    manage_user_status = ManageUserStatusPayload
+    manage_user_status = ManageUserStatusSchema
