@@ -127,7 +127,7 @@ export default function UsersPage() {
                 setSearchTerm(e.target.value);
                 setPage(1);
               }}
-              placeholder="Search by name or email..."
+              placeholder="Search..."
               className="bg-transparent text-sm text-ink placeholder:text-ink-muted outline-none w-full"
             />
           </div>

@@ -37,8 +37,14 @@ export function GiveawayFormModal({ initial, onClose, onSaved }: Props) {
     initial?.rules ??
       "No purchase necessary. Free daily Sparks available. Apple and Google are not sponsors."
   );
+  const [currencyMode, setCurrencyMode] = useState<"sparks_and_coin" | "coin_only">(
+    initial?.currencyMode ?? "sparks_and_coin"
+  );
   const [entryPriceSparks, setEntryPriceSparks] = useState(
-    String(initial?.entryPriceSparks ?? 1)
+    String(initial?.entryPriceSparks ?? 10)
+  );
+  const [entryPriceCoins, setEntryPriceCoins] = useState(
+    String(initial?.entryPriceCoins ?? 1)
   );
   const [entryMode, setEntryMode] = useState<"single" | "multi">(
     initial?.maxEntriesPerUser === 1 ? "single" : "multi"
@@ -130,6 +136,19 @@ export function GiveawayFormModal({ initial, onClose, onSaved }: Props) {
           ? Number(maxEntriesPerUser)
           : null;
 
+      const parsedSparks = Number(entryPriceSparks || 0);
+      const parsedCoins = Number(entryPriceCoins || 0);
+      if (currencyMode === "sparks_and_coin" && parsedSparks > 0 && parsedSparks % 10 !== 0) {
+        setError("Entry price in Sparks must be a multiple of 10 (1 COIN = 10 Sparks).");
+        setSaving(false);
+        return;
+      }
+      if (currencyMode === "coin_only" && parsedCoins < 1) {
+        setError("COIN-only giveaways require at least 1 COIN per entry.");
+        setSaving(false);
+        return;
+      }
+
       const payload: Record<string, unknown> = {
         title: cleanedTitle,
         prizeSummary: cleanedPrize,
@@ -137,7 +156,14 @@ export function GiveawayFormModal({ initial, onClose, onSaved }: Props) {
         gameplanScreenshot: gameplanScreenshot.trim() || null,
         description: description.trim() || null,
         rules: rules.trim() || null,
-        entryPriceSparks: Number(entryPriceSparks || 0),
+        currencyMode,
+        entryPriceSparks: currencyMode === "coin_only" ? 0 : parsedSparks,
+        entryPriceCoins:
+          currencyMode === "coin_only"
+            ? parsedCoins
+            : parsedSparks > 0
+            ? parsedSparks / 10
+            : 0,
         maxEntriesPerUser: resolvedMaxPerUser,
         maxEntriesPerRequest: entryMode === "single" ? 1 : 100,
         winnerCount: Number(winnerCount || 1),
@@ -302,21 +328,67 @@ export function GiveawayFormModal({ initial, onClose, onSaved }: Props) {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-ink-secondary mb-1">
-                  Price / Entry (Sparks)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={10000}
-                  required
-                  value={entryPriceSparks}
-                  onChange={(e) => setEntryPriceSparks(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-canvas text-sm text-ink tabular-nums outline-none"
-                />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-ink">Currency Mode</span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCurrencyMode("sparks_and_coin")}
+                  className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+                    currencyMode === "sparks_and_coin"
+                      ? "bg-brand text-white"
+                      : "bg-canvas text-ink-secondary"
+                  }`}
+                >
+                  Sparks &amp; COIN
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCurrencyMode("coin_only")}
+                  className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+                    currencyMode === "coin_only"
+                      ? "bg-brand text-white"
+                      : "bg-canvas text-ink-secondary"
+                  }`}
+                >
+                  COIN Only
+                </button>
               </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {currencyMode === "coin_only" ? (
+                <div>
+                  <label className="block text-xs font-semibold text-ink-secondary mb-1">
+                    Price / Entry (COIN)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={10000}
+                    required
+                    value={entryPriceCoins}
+                    onChange={(e) => setEntryPriceCoins(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-canvas text-sm text-ink tabular-nums outline-none"
+                  />
+                </div>
+              ) : (
+                <div>
+                  <label className="block text-xs font-semibold text-ink-secondary mb-1">
+                    Price (Sparks, ×10 · {Number(entryPriceSparks || 0) / 10} COIN)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step={10}
+                    max={100000}
+                    required
+                    value={entryPriceSparks}
+                    onChange={(e) => setEntryPriceSparks(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-canvas text-sm text-ink tabular-nums outline-none"
+                  />
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-semibold text-ink-secondary mb-1">
                   Max Entries / User

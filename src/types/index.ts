@@ -249,6 +249,10 @@ export interface AdminPostRecord {
 }
 
 export type TopUpStatus = "PENDING" | "APPROVED" | "REJECTED" | "EXPIRED";
+export type WithdrawStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+export type WithdrawMode = "auto" | "enabled" | "paused";
+export type WalletCurrency = "COIN" | "SPARKS";
+export type GiveawayCurrencyMode = "sparks_and_coin" | "coin_only";
 
 export interface TopUpRequestRecord {
   _id: string;
@@ -258,8 +262,10 @@ export interface TopUpRequestRecord {
   userEmail?: string | null;
   senderNumber: string;
   trxId: string;
+  currency?: "COIN";
   amountBdt: number;
-  coinsPerBdt: number;
+  bdtPerCoin?: number;
+  coinsPerBdt?: number;
   requestedCoins: number;
   approvedCoins?: number | null;
   status: TopUpStatus;
@@ -276,6 +282,38 @@ export interface TopUpRequestRecord {
   updatedAt?: string;
 }
 
+export interface WithdrawRequestRecord {
+  _id: string;
+  userId: string;
+  authId: string;
+  userName?: string | null;
+  userEmail?: string | null;
+  method: "bkash";
+  currency?: "COIN";
+  receiverNumber: string;
+  requestedCoins: number;
+  bdtPerCoin?: number;
+  coinsPerBdt?: number;
+  grossBdt: number;
+  feePercent: number;
+  feeBdt: number;
+  netPayoutBdt: number;
+  status: WithdrawStatus;
+  payoutTrxId?: string | null;
+  deviceId: string;
+  ipAddress: string;
+  adminNote?: string | null;
+  reviewedBy?: string | null;
+  reviewedAt?: string | null;
+  cancelledAt?: string | null;
+  isCoinBanned?: boolean;
+  walletFrozen?: boolean;
+  coinBalance?: number;
+  sparksBalance?: number;
+  createdAt: string;
+  updatedAt?: string;
+}
+
 export interface TopUpListMeta {
   page: number;
   limit: number;
@@ -283,17 +321,43 @@ export interface TopUpListMeta {
   totalPage: number;
   pendingTotal: number;
   coinName: string;
-  coinsPerBdt: number;
+  sparksName?: string;
+  bdtPerCoin?: number;
+  sparksPerCoin?: number;
   bkashNumber?: string;
+}
+
+export interface WithdrawListMeta {
+  page: number;
+  limit: number;
+  total: number;
+  totalPage: number;
+  pendingTotal: number;
+  coinName: string;
+  sparksName?: string;
+  bdtPerCoin?: number;
+  withdrawMode?: WithdrawMode;
+  isWithdrawOpen?: boolean;
+  withdrawLaunchAt?: string;
 }
 
 export interface WalletConfigRecord {
   coinName: string;
-  coinsPerBdt: number;
+  sparksName?: string;
+  bdtPerCoin?: number;
+  sparksPerCoin?: number;
   bkashNumber: string;
   minTopupBdt: number;
   maxTopupBdt: number;
   pendingExpiryHours: number;
+  withdrawMode?: WithdrawMode;
+  isWithdrawOpen?: boolean;
+  withdrawLaunchAt?: string;
+  minWithdrawBdt?: number;
+  maxWithdrawBdt?: number;
+  minWithdrawCoins?: number;
+  maxWithdrawCoins?: number;
+  withdrawFeePercent?: number;
   updatedAt?: string | null;
 }
 
@@ -320,9 +384,13 @@ export interface ReconciliationReport {
   mismatches: Array<{
     walletId: string;
     authId: string;
-    walletBalance: number;
-    ledgerSum: number;
-    delta: number;
+    coinBalance?: number;
+    coinLedgerSum?: number;
+    sparksBalance?: number;
+    sparksLedgerSum?: number;
+    coinDelta?: number;
+    sparksDelta?: number;
+    unfrozenNegative?: boolean;
   }>;
 }
 
@@ -454,7 +522,9 @@ export interface GiveawayRecord {
   prizeSummary: string;
   efootballId?: string | null;
   gameplanScreenshot?: string | null;
+  currencyMode?: GiveawayCurrencyMode;
   entryPriceSparks: number;
+  entryPriceCoins?: number;
   maxEntriesPerUser?: number | null;
   maxEntriesPerRequest: number;
   winnerCount: number;
@@ -471,6 +541,7 @@ export interface GiveawayRecord {
   totalEntries: number;
   uniqueParticipants: number;
   totalSparksSpent: number;
+  totalCoinsSpent?: number;
   entriesFreezeHash?: string | null;
   createdAt: string;
   updatedAt?: string;
@@ -564,12 +635,45 @@ export interface ReferralConfigRecord {
   endAt?: string | null;
   referrerRewardSparks: number;
   inviteeRewardSparks: number;
-  requireFirstAction: "none" | "daily_claim" | "giveaway_entry";
+  requireFirstAction: "none" | "daily_claim" | "giveaway_entry" | "post_create";
   maxRewardedPerUserDaily: number;
   maxRewardedPerUserTotal: number;
   maxSignupsPerDevice: number;
   maxSignupsPerIpHourly: number;
   clawbackOnBan: boolean;
+}
+
+export interface PromoSparksConfigRecord {
+  _id?: string;
+  isEnabled: boolean;
+  timezone: string;
+  postCreateRewardSparks: number;
+  maxPostRewardsPerDay: number;
+  commentAuthorRewardSparks: number;
+  commentPostOwnerRewardSparks: number;
+  maxCommentRewardsPerDay: number;
+  likePostOwnerRewardSparks: number;
+  maxLikeRewardsPerDay: number;
+  dailyCapSparks: number;
+  maxRewardsPerPostLifetime: number;
+  minPostChars: number;
+  minCommentChars: number;
+  commentCooldownSeconds: number;
+  maxPairInteractionsDaily: number;
+  blockSameDeviceOrIp: boolean;
+  clawbackWindowHours: number;
+}
+
+export interface PromoSparksStatsRecord {
+  dateStr: string;
+  creditedEventsToday: number;
+  creditedSparksToday: number;
+  clawedBackToday: number;
+}
+
+export interface PromoSparksAdminData {
+  config: PromoSparksConfigRecord;
+  stats: PromoSparksStatsRecord;
 }
 
 export interface ReferralRecord {
@@ -677,4 +781,143 @@ export interface AdminNotificationListMeta {
   total: number;
   totalPage: number;
   unreadCount: number;
+}
+
+export type ReleasePlatform = "android" | "ios";
+
+export interface AppReleaseRecord {
+  _id: string;
+  platform: ReleasePlatform;
+  versionCode: number;
+  versionName: string;
+  objectKey: string;
+  downloadUrl: string;
+  fileSize: number;
+  sha256: string;
+  changelog: string;
+  forceUpdate: boolean;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateReleaseUploadUrlPayload {
+  platform: ReleasePlatform;
+  versionCode: number;
+  versionName: string;
+  fileName: string;
+  fileSize: number;
+  contentType: string;
+}
+
+export interface CreateReleaseUploadUrlData {
+  uploadUrl: string;
+  objectKey: string;
+  publicUrl: string;
+  expiresIn: number;
+  requiredHeaders: Record<string, string>;
+}
+
+export interface CreateReleasePayload {
+  platform: ReleasePlatform;
+  versionCode: number;
+  versionName: string;
+  objectKey: string;
+  sha256: string;
+  fileSize: number;
+  changelog: string;
+  forceUpdate: boolean;
+  isActive: boolean;
+}
+
+export interface UpdateReleasePayload {
+  versionName?: string;
+  changelog?: string;
+  forceUpdate?: boolean;
+  isActive?: boolean;
+}
+
+export interface AdminMarketplaceParticipant {
+  authId: string;
+  userId: string;
+  name: string;
+  email?: string;
+  profile_image?: string | null;
+}
+
+export interface AdminMarketplaceOrder {
+  _id: string;
+  listingId: string;
+  threadId: string;
+  amountCoins: number;
+  status:
+    | "ESCROW_HELD"
+    | "DELIVERED_PENDING_CONFIRMATION"
+    | "DISPUTED"
+    | "COMPLETED"
+    | "AUTO_RELEASED"
+    | "REFUNDED"
+    | "SPLIT_RESOLVED";
+  acceptedAt: string;
+  deliveredAt?: string | null;
+  autoReleaseAt?: string | null;
+  autoReleasePaused: boolean;
+  disputeReason?: string | null;
+  resolutionNote?: string | null;
+  buyerPayoutCoins: number;
+  sellerPayoutCoins: number;
+  buyerCompensationCoins: number;
+  sellerCompensationCoins: number;
+  compensationCurrency: "COIN" | "SPARKS";
+}
+
+export interface AdminMarketplaceThread {
+  _id: string;
+  listingId: string;
+  listingTitle: string;
+  listingImage: string;
+  listingPriceType: "FIXED" | "NEGOTIABLE";
+  listingPriceCoins: number;
+  sellerAuthId: string;
+  buyerAuthId: string;
+  adminEscalated: boolean;
+  escalatedAt?: string | null;
+  escalationReason?: string | null;
+  lastMessageText: string;
+  lastMessageAt?: string | null;
+  unreadByAdmin: number;
+  status: "OPEN" | "COMPLETED" | "CLOSED";
+  seller?: AdminMarketplaceParticipant | null;
+  buyer?: AdminMarketplaceParticipant | null;
+  activeOrder?: AdminMarketplaceOrder | null;
+}
+
+export interface AdminMarketplaceMessage {
+  _id: string;
+  threadId: string;
+  senderAuthId: string;
+  senderRole: "BUYER" | "SELLER" | "ADMIN" | "SYSTEM";
+  senderName: string;
+  messageType: "TEXT" | "OFFER" | "SYSTEM" | "DELIVERY" | "DISPUTE" | "ADMIN_ACTION";
+  body: string;
+  photos: string[];
+  mentionsAdmin: boolean;
+  createdAt: string;
+}
+
+export interface AdminMarketplaceThreadDetail {
+  thread: AdminMarketplaceThread;
+  activeOrder: AdminMarketplaceOrder | null;
+  messages: AdminMarketplaceMessage[];
+  meta: { limit: number; hasMore: boolean; nextBefore?: string | null };
+}
+
+export interface AdminResolveOrderPayload {
+  mode: "FULL_SELLER" | "FULL_BUYER" | "RATIO_SPLIT";
+  buyerPercent?: number;
+  buyerCompensation?: number;
+  sellerCompensation?: number;
+  compensationCurrency?: "COIN" | "SPARKS";
+  resolutionNote: string;
+  relistListing?: boolean;
 }

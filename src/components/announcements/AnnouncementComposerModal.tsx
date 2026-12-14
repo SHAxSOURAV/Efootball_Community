@@ -379,7 +379,7 @@ export function AnnouncementComposerModal({
                         type="text"
                         value={userSearch}
                         onChange={(e) => setUserSearch(e.target.value)}
-                        placeholder="Search user by name or email..."
+                        placeholder="Search..."
                         className="w-full h-9 px-3 rounded-xl bg-canvas text-xs text-ink outline-none"
                       />
                       {selectedUsers.length > 0 ? (

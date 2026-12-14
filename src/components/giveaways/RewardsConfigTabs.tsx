@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Trash2 } from "lucide-react";
+import { Check, Loader2, Trash2 } from "lucide-react";
 import { adminRewardsService } from "@/services/admin_api";
 
 export function DailyBonusConfigPanel() {
@@ -238,13 +238,20 @@ export function ReferralConfigPanel() {
   const [isEnabled, setIsEnabled] = useState(true);
   const [referrerSparks, setReferrerSparks] = useState("5");
   const [inviteeSparks, setInviteeSparks] = useState("2");
-  const [requireAction, setRequireAction] = useState<
-    "none" | "daily_claim" | "giveaway_entry"
-  >("none");
+    const [requireAction, setRequireAction] = useState<
+    "none" | "daily_claim" | "giveaway_entry" | "post_create"
+  >("daily_claim");
   const [dailyCap, setDailyCap] = useState("10");
   const [totalCap, setTotalCap] = useState("100");
   const [newDomain, setNewDomain] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
+  const [savedRecent, setSavedRecent] = useState(false);
+
+  useEffect(() => {
+    if (!savedRecent) return;
+    const t = setTimeout(() => setSavedRecent(false), 1800);
+    return () => clearTimeout(t);
+  }, [savedRecent]);
 
   useEffect(() => {
     const c = cfgQ.data?.data;
@@ -268,8 +275,12 @@ export function ReferralConfigPanel() {
         maxRewardedPerUserTotal: Number(totalCap || 100),
       }),
     onSuccess: () => {
-      setMsg("Referral settings saved.");
+      setMsg("Saved.");
+      setSavedRecent(true);
       queryClient.invalidateQueries({ queryKey: ["admin-referral-cfg"] });
+    },
+    onError: (err: Error) => {
+      setMsg(err.message || "Failed to save.");
     },
   });
 
@@ -332,14 +343,19 @@ export function ReferralConfigPanel() {
                 value={requireAction}
                 onChange={(e) =>
                   setRequireAction(
-                    e.target.value as "none" | "daily_claim" | "giveaway_entry"
+                    e.target.value as
+                      | "none"
+                      | "daily_claim"
+                      | "giveaway_entry"
+                      | "post_create"
                   )
                 }
                 className="w-full px-3 py-2 rounded-xl bg-canvas text-xs text-ink outline-none"
               >
-                <option value="none">Email verified</option>
                 <option value="daily_claim">1st Daily claim</option>
                 <option value="giveaway_entry">1st Giveaway entry</option>
+                <option value="post_create">1st Post created</option>
+                <option value="none">Email verified</option>
               </select>
             </div>
             <div>
@@ -369,10 +385,23 @@ export function ReferralConfigPanel() {
           </div>
           <button
             type="button"
+            disabled={saveCfg.isPending}
             onClick={() => saveCfg.mutate()}
-            className="px-5 py-2.5 rounded-full bg-brand text-xs font-semibold text-white"
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-brand text-xs font-semibold text-white transition-all duration-150 hover:opacity-95 active:scale-95 disabled:opacity-60"
           >
-            Save Referral Config
+            {saveCfg.isPending ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>Saving...</span>
+              </>
+            ) : savedRecent ? (
+              <>
+                <Check className="w-3.5 h-3.5" />
+                <span>Saved</span>
+              </>
+            ) : (
+              <span>Save</span>
+            )}
           </button>
         </div>
 

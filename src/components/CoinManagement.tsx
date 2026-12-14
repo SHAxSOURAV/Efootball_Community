@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ArrowLeftRight,
+  ArrowUpRight,
   Ban,
   CheckCircle2,
   Coins,
@@ -20,10 +21,17 @@ import {
 } from "lucide-react";
 import { BkashConfigBar } from "@/components/BkashConfigBar";
 import { adminCoinService } from "@/services/admin_api";
-import type { CoinBanRecord, ReconciliationReport, TopUpRequestRecord, TopUpStatus } from "@/types";
+import type {
+  CoinBanRecord,
+  ReconciliationReport,
+  TopUpRequestRecord,
+  TopUpStatus,
+  WithdrawRequestRecord,
+  WithdrawStatus,
+} from "@/types";
 import { formatLocalDateTime } from "@/utils/dateTime";
 
-type ActiveTab = "topups" | "bans";
+type ActiveTab = "topups" | "withdraws" | "bans";
 
 function generateIdempotencyKey() {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -42,6 +50,13 @@ const STATUS_STYLE: Record<TopUpStatus, string> = {
   APPROVED: "bg-emerald-50 text-emerald-800 border border-emerald-200",
   REJECTED: "bg-brand-tint text-brand border border-brand/20",
   EXPIRED: "bg-surface text-ink-secondary border border-ink/10",
+};
+
+const WITHDRAW_STATUS_STYLE: Record<WithdrawStatus, string> = {
+  PENDING: "bg-amber-50 text-amber-800 border border-amber-200",
+  APPROVED: "bg-emerald-50 text-emerald-800 border border-emerald-200",
+  REJECTED: "bg-brand-tint text-brand border border-brand/20",
+  CANCELLED: "bg-surface text-ink-secondary border border-ink/10",
 };
 
 export function CoinManagement() {
@@ -74,16 +89,34 @@ export function CoinManagement() {
   const [reassignNote, setReassignNote] = useState("");
 
   // Time-Based Fraud Ban modal state
-  const [banTarget, setBanTarget] = useState<TopUpRequestRecord | null>(null);
+  const [banTarget, setBanTarget] = useState<{
+    authId: string;
+    userName?: string | null;
+    deviceId?: string | null;
+  } | null>(null);
   const [banDuration, setBanDuration] = useState<string>("24");
   const [banDeviceChecked, setBanDeviceChecked] = useState(true);
   const [autoRejectPending, setAutoRejectPending] = useState(true);
   const [banReason, setBanReason] = useState("");
 
+  // Withdraw queue & modals state
+  const [withdrawStatusFilter, setWithdrawStatusFilter] = useState<string>("PENDING");
+  const [withdrawSearch, setWithdrawSearch] = useState("");
+  const [withdrawPage, setWithdrawPage] = useState(1);
+  const [approveWithdrawTarget, setApproveWithdrawTarget] =
+    useState<WithdrawRequestRecord | null>(null);
+  const [payoutTrxIdInput, setPayoutTrxIdInput] = useState("");
+  const [approveWithdrawNote, setApproveWithdrawNote] = useState("");
+  const [rejectWithdrawTarget, setRejectWithdrawTarget] =
+    useState<WithdrawRequestRecord | null>(null);
+  const [rejectWithdrawNote, setRejectWithdrawNote] = useState("");
+
   // Manual adjustment modal state
   const [adjustOpen, setAdjustOpen] = useState(false);
   const [adjustAuthId, setAdjustAuthId] = useState("");
   const [adjustAmount, setAdjustAmount] = useState("");
+  const [adjustCurrency, setAdjustCurrency] = useState<"COIN" | "SPARKS">("COIN");
+  const [adjustUnfreeze, setAdjustUnfreeze] = useState(false);
   const [adjustNote, setAdjustNote] = useState("");
 
   const notify = (kind: "ok" | "err", text: string) => {
@@ -97,6 +130,18 @@ export function CoinManagement() {
         status: statusFilter,
         search: search.trim() || undefined,
         page,
+        limit: 15,
+      }),
+    placeholderData: (prev) => prev,
+  });
+
+  const withdrawsQuery = useQuery({
+    queryKey: ["admin-coin-withdraws", withdrawStatusFilter, withdrawSearch, withdrawPage],
+    queryFn: () =>
+      adminCoinService.getWithdraws({
+        status: withdrawStatusFilter,
+        search: withdrawSearch.trim() || undefined,
+        page: withdrawPage,
         limit: 15,
       }),
     placeholderData: (prev) => prev,
@@ -116,6 +161,7 @@ export function CoinManagement() {
 
   const invalidateCoinQueries = () => {
     queryClient.invalidateQueries({ queryKey: ["admin-coin-topups"] });
+    queryClient.invalidateQueries({ queryKey: ["admin-coin-withdraws"] });
     queryClient.invalidateQueries({ queryKey: ["admin-coin-bans"] });
   };
 
@@ -225,6 +271,8 @@ export function CoinManagement() {
     mutationFn: (payload: {
       targetAuthId: string;
       amount: number;
+      currency: "COIN" | "SPARKS";
+      unfreezeWallet?: boolean;
       note: string;
       idempotencyKey: string;
     }) => adminCoinService.adjustBalance(payload),
@@ -232,11 +280,49 @@ export function CoinManagement() {
       setAdjustOpen(false);
       setAdjustAuthId("");
       setAdjustAmount("");
+      setAdjustCurrency("COIN");
+      setAdjustUnfreeze(false);
       setAdjustNote("");
       notify("ok", "Wallet balance adjusted with immutable ledger entry.");
       invalidateCoinQueries();
     },
     onError: (err) => notify("err", getApiErrorMessage(err, "Failed to adjust wallet balance.")),
+  });
+
+  const approveWithdrawMutation = useMutation({
+    mutationFn: ({
+      id,
+      payoutTrxId,
+      adminNote,
+    }: {
+      id: string;
+      payoutTrxId: string;
+      adminNote?: string;
+    }) =>
+      adminCoinService.approveWithdraw(id, {
+        payoutTrxId,
+        adminNote: adminNote || null,
+      }),
+    onSuccess: () => {
+      setApproveWithdrawTarget(null);
+      setPayoutTrxIdInput("");
+      setApproveWithdrawNote("");
+      notify("ok", "Withdrawal approved and payout TrxID recorded.");
+      invalidateCoinQueries();
+    },
+    onError: (err) => notify("err", getApiErrorMessage(err, "Failed to approve withdrawal.")),
+  });
+
+  const rejectWithdrawMutation = useMutation({
+    mutationFn: ({ id, adminNote }: { id: string; adminNote: string }) =>
+      adminCoinService.rejectWithdraw(id, { adminNote }),
+    onSuccess: () => {
+      setRejectWithdrawTarget(null);
+      setRejectWithdrawNote("");
+      notify("ok", "Withdrawal rejected and COIN refunded.");
+      invalidateCoinQueries();
+    },
+    onError: (err) => notify("err", getApiErrorMessage(err, "Failed to reject withdrawal.")),
   });
 
   const reconcileMutation = useMutation({
@@ -254,8 +340,13 @@ export function CoinManagement() {
 
   const topups = topupsQuery.data?.data ?? [];
   const meta = topupsQuery.data?.meta;
-  const coinName = meta?.coinName || "Sparks";
+  const coinName = meta?.coinName || "COIN";
+  const sparksName = meta?.sparksName || "Sparks";
   const pendingTotal = meta?.pendingTotal ?? 0;
+
+  const withdraws = withdrawsQuery.data?.data ?? [];
+  const withdrawMeta = withdrawsQuery.data?.meta;
+  const pendingWithdrawTotal = withdrawMeta?.pendingTotal ?? 0;
 
   const bans: CoinBanRecord[] = bansQuery.data?.data ?? [];
   const banMeta = bansQuery.data?.meta as { page?: number; totalPage?: number; total?: number } | undefined;
@@ -271,7 +362,11 @@ export function CoinManagement() {
     setRejectNoteInput("");
   };
 
-  const openBanModal = (req: TopUpRequestRecord) => {
+  const openBanModal = (req: {
+    authId: string;
+    userName?: string | null;
+    deviceId?: string | null;
+  }) => {
     setBanTarget(req);
     setBanDuration("24");
     setBanDeviceChecked(Boolean(req.deviceId));
@@ -297,6 +392,21 @@ export function CoinManagement() {
             Top-Up Requests
             <span className="px-2 py-0.5 rounded-full text-xs bg-brand-tint text-brand tabular-nums">
               {pendingTotal}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("withdraws")}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm font-bold transition ${
+              activeTab === "withdraws"
+                ? "bg-canvas text-ink shadow-sm"
+                : "text-ink-secondary hover:text-ink"
+            }`}
+          >
+            <ArrowUpRight className="w-4 h-4" />
+            Withdrawals
+            <span className="px-2 py-0.5 rounded-full text-xs bg-brand-tint text-brand tabular-nums">
+              {pendingWithdrawTotal}
             </span>
           </button>
           <button
@@ -403,7 +513,7 @@ export function CoinManagement() {
                   setSearch(e.target.value);
                   setPage(1);
                 }}
-                placeholder="Search TrxID, bKash number, user ID, device ID, or IP..."
+                placeholder="Search..."
                 className="bg-transparent text-sm text-ink placeholder:text-ink-muted outline-none w-full"
               />
             </div>
@@ -462,7 +572,7 @@ export function CoinManagement() {
                         {req.approvedCoins ?? req.requestedCoins} {coinName}
                       </p>
                       <p className="text-xs text-ink-secondary tabular-nums">
-                        {req.amountBdt} BDT (Rate {req.coinsPerBdt}/BDT · Req {req.requestedCoins})
+                        {req.amountBdt} BDT ({req.bdtPerCoin ?? 1} BDT/{coinName} · Req {req.requestedCoins})
                       </p>
                     </div>
                   </div>
@@ -596,6 +706,194 @@ export function CoinManagement() {
                   type="button"
                   disabled={page >= meta.totalPage}
                   onClick={() => setPage((p) => p + 1)}
+                  className="px-4 py-2 rounded-full bg-canvas text-xs font-bold text-ink disabled:opacity-40"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : activeTab === "withdraws" ? (
+        <div className="rounded-3xl bg-surface p-5 lg:p-6 space-y-4">
+          <div className="flex flex-col md:flex-row gap-3">
+            <div className="flex-1 flex items-center gap-2.5 bg-canvas rounded-2xl px-4 h-11">
+              <Search className="w-4 h-4 text-ink-muted shrink-0" />
+              <input
+                type="text"
+                value={withdrawSearch}
+                onChange={(e) => {
+                  setWithdrawSearch(e.target.value);
+                  setWithdrawPage(1);
+                }}
+                placeholder="Search..."
+                className="bg-transparent text-sm text-ink placeholder:text-ink-muted outline-none w-full"
+              />
+            </div>
+            <select
+              value={withdrawStatusFilter}
+              onChange={(e) => {
+                setWithdrawStatusFilter(e.target.value);
+                setWithdrawPage(1);
+              }}
+              className="h-11 px-4 rounded-2xl bg-canvas text-sm font-semibold text-ink outline-none"
+            >
+              <option value="PENDING">Pending ({pendingWithdrawTotal})</option>
+              <option value="APPROVED">Approved</option>
+              <option value="REJECTED">Rejected</option>
+              <option value="CANCELLED">Cancelled</option>
+              <option value="ALL">All Withdraws</option>
+            </select>
+          </div>
+
+          {withdrawsQuery.isLoading ? (
+            <div className="rounded-2xl bg-canvas p-10 text-center text-sm text-ink-secondary">
+              Loading {coinName} withdrawal requests...
+            </div>
+          ) : withdraws.length === 0 ? (
+            <div className="rounded-2xl bg-canvas p-10 text-center text-sm text-ink-secondary">
+              No withdrawal requests match your filters.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {withdraws.map((req) => (
+                <div key={req._id} className="rounded-2xl bg-canvas p-4 sm:p-5 space-y-3">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-extrabold text-ink">
+                          {req.userName || "Player"}
+                        </span>
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${WITHDRAW_STATUS_STYLE[req.status]}`}
+                        >
+                          {req.status}
+                        </span>
+                        {req.isCoinBanned ? (
+                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-brand text-white">
+                            COIN BANNED
+                          </span>
+                        ) : null}
+                        {req.walletFrozen ? (
+                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-600 text-white">
+                            FROZEN
+                          </span>
+                        ) : null}
+                      </div>
+                      <p className="text-xs text-ink-secondary mt-0.5">
+                        {req.userEmail || req.authId} · Auth ID: <code className="text-[11px]">{req.authId}</code>
+                      </p>
+                    </div>
+
+                    <div className="text-right">
+                      <p className="text-base font-extrabold text-emerald-700 tabular-nums">
+                        Pay {req.netPayoutBdt} BDT
+                      </p>
+                      <p className="text-xs text-ink-secondary tabular-nums">
+                        {req.requestedCoins} {coinName} − {req.feeBdt} BDT fee ({req.feePercent}%)
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 rounded-2xl bg-surface/70 p-3 text-xs">
+                    <div>
+                      <span className="text-ink-muted block">Receiver bKash</span>
+                      <span className="font-mono font-bold text-ink select-all">{req.receiverNumber}</span>
+                    </div>
+                    <div>
+                      <span className="text-ink-muted block">Payout TrxID</span>
+                      <span className="font-mono font-bold text-ink select-all">
+                        {req.payoutTrxId || "—"}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-ink-muted block">Current Balances</span>
+                      <span className="font-semibold text-ink tabular-nums">
+                        {req.coinBalance ?? 0} {coinName} · {req.sparksBalance ?? 0} {sparksName}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-ink-muted block">Device / IP</span>
+                      <span className="font-mono font-semibold text-ink break-all select-all">
+                        {req.deviceId} · {req.ipAddress}
+                      </span>
+                    </div>
+                  </div>
+
+                  {req.adminNote ? (
+                    <p className="text-xs text-ink-secondary bg-surface/60 rounded-xl px-3 py-2">
+                      <span className="font-bold text-ink">Note:</span> {req.adminNote}
+                    </p>
+                  ) : null}
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                    <span className="text-xs text-ink-muted">
+                      Submitted {formatLocalDateTime(req.createdAt)}
+                      {req.reviewedAt ? ` · Reviewed ${formatLocalDateTime(req.reviewedAt)}` : ""}
+                    </span>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {req.status === "PENDING" ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setApproveWithdrawTarget(req);
+                              setPayoutTrxIdInput("");
+                              setApproveWithdrawNote("");
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            Send &amp; Approve
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRejectWithdrawTarget(req);
+                              setRejectWithdrawNote("");
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-brand-tint hover:bg-brand/15 text-brand text-xs font-bold transition"
+                          >
+                            <XCircle className="w-3.5 h-3.5" />
+                            Reject &amp; Refund
+                          </button>
+                        </>
+                      ) : null}
+
+                      <button
+                        type="button"
+                        onClick={() => openBanModal(req)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full bg-ink text-white text-xs font-bold hover:opacity-90 transition"
+                      >
+                        <Ban className="w-3.5 h-3.5" />
+                        Fraud Ban
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {withdrawMeta && withdrawMeta.totalPage > 1 ? (
+            <div className="flex items-center justify-between pt-2">
+              <span className="text-xs text-ink-secondary">
+                Page {withdrawMeta.page} of {withdrawMeta.totalPage} ({withdrawMeta.total} total)
+              </span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={withdrawPage <= 1}
+                  onClick={() => setWithdrawPage((p) => Math.max(1, p - 1))}
+                  className="px-4 py-2 rounded-full bg-canvas text-xs font-bold text-ink disabled:opacity-40"
+                >
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  disabled={withdrawPage >= withdrawMeta.totalPage}
+                  onClick={() => setWithdrawPage((p) => p + 1)}
                   className="px-4 py-2 rounded-full bg-canvas text-xs font-bold text-ink disabled:opacity-40"
                 >
                   Next
@@ -1103,6 +1401,147 @@ export function CoinManagement() {
         </div>
       ) : null}
 
+      {/* Approve Withdraw Modal (Requires Payout TrxID) */}
+      {approveWithdrawTarget ? (
+        <div className="fixed inset-0 z-50 bg-ink/40 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              approveWithdrawMutation.mutate({
+                id: approveWithdrawTarget._id,
+                payoutTrxId: payoutTrxIdInput.trim(),
+                adminNote: approveWithdrawNote.trim() || undefined,
+              });
+            }}
+            className="w-full max-w-md rounded-3xl bg-canvas p-6 shadow-2xl space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-extrabold text-ink">Approve Withdrawal</h2>
+              <button
+                type="button"
+                onClick={() => setApproveWithdrawTarget(null)}
+                className="w-9 h-9 rounded-full bg-surface flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-ink-secondary">
+              Send <strong className="text-emerald-700">{approveWithdrawTarget.netPayoutBdt} BDT</strong>{" "}
+              to bKash <strong className="font-mono text-ink">{approveWithdrawTarget.receiverNumber}</strong>,
+              then enter the bKash payout TrxID below.
+            </p>
+            <div>
+              <label className="block text-xs font-semibold text-ink mb-1.5">
+                Payout bKash TrxID
+              </label>
+              <input
+                type="text"
+                value={payoutTrxIdInput}
+                onChange={(e) => setPayoutTrxIdInput(e.target.value)}
+                placeholder="e.g. BK98XYZ123"
+                minLength={8}
+                maxLength={14}
+                className="w-full h-11 px-4 rounded-2xl bg-surface text-sm font-mono font-bold text-ink uppercase outline-none"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-ink mb-1.5">
+                Admin Note (optional)
+              </label>
+              <input
+                type="text"
+                value={approveWithdrawNote}
+                onChange={(e) => setApproveWithdrawNote(e.target.value)}
+                placeholder="Optional payout note"
+                className="w-full h-11 px-4 rounded-2xl bg-surface text-sm text-ink outline-none"
+              />
+            </div>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                onClick={() => setApproveWithdrawTarget(null)}
+                className="flex-1 h-11 rounded-full bg-surface text-sm font-semibold text-ink"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={approveWithdrawMutation.isPending}
+                className="flex-1 h-11 rounded-full bg-emerald-600 text-white text-sm font-bold"
+              >
+                {approveWithdrawMutation.isPending ? "Saving..." : "Confirm Payout"}
+              </button>
+            </div>
+          </form>
+        </div>
+      ) : null}
+
+      {/* Reject Withdraw Modal (Auto-refunds withdrawableBalance) */}
+      {rejectWithdrawTarget ? (
+        <div className="fixed inset-0 z-50 bg-ink/40 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              rejectWithdrawMutation.mutate({
+                id: rejectWithdrawTarget._id,
+                adminNote: rejectWithdrawNote.trim(),
+              });
+            }}
+            className="w-full max-w-md rounded-3xl bg-canvas p-6 shadow-2xl space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-extrabold text-ink">Reject &amp; Refund Withdrawal</h2>
+              <button
+                type="button"
+                onClick={() => setRejectWithdrawTarget(null)}
+                className="w-9 h-9 rounded-full bg-surface flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-ink-secondary">
+              Rejecting refunds{" "}
+              <strong className="text-ink">
+                {rejectWithdrawTarget.requestedCoins} {coinName}
+              </strong>{" "}
+              back to the user&apos;s {coinName} balance via{" "}
+              <code className="text-[11px]">WITHDRAW_REFUND</code>.
+            </p>
+            <div>
+              <label className="block text-xs font-semibold text-ink mb-1.5">
+                Rejection Reason
+              </label>
+              <input
+                type="text"
+                value={rejectWithdrawNote}
+                onChange={(e) => setRejectWithdrawNote(e.target.value)}
+                placeholder="e.g. Invalid bKash personal account"
+                minLength={3}
+                className="w-full h-11 px-4 rounded-2xl bg-surface text-sm text-ink outline-none"
+                required
+              />
+            </div>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                onClick={() => setRejectWithdrawTarget(null)}
+                className="flex-1 h-11 rounded-full bg-surface text-sm font-semibold text-ink"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={rejectWithdrawMutation.isPending}
+                className="flex-1 h-11 rounded-full bg-brand text-white text-sm font-bold"
+              >
+                {rejectWithdrawMutation.isPending ? "Refunding..." : "Reject & Refund"}
+              </button>
+            </div>
+          </form>
+        </div>
+      ) : null}
+
       {/* Manual Balance Adjust Modal */}
       {adjustOpen ? (
         <div className="fixed inset-0 z-50 bg-ink/40 backdrop-blur-sm flex items-center justify-center p-4">
@@ -1117,6 +1556,8 @@ export function CoinManagement() {
               adjustMutation.mutate({
                 targetAuthId: adjustAuthId.trim(),
                 amount: parsed,
+                currency: adjustCurrency,
+                unfreezeWallet: adjustUnfreeze,
                 note: adjustNote.trim(),
                 idempotencyKey: generateIdempotencyKey(),
               });
@@ -1126,7 +1567,7 @@ export function CoinManagement() {
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <SlidersHorizontal className="w-4 h-4 text-ink" />
-                <h2 className="text-lg font-extrabold text-ink">Manual {coinName} Adjustment</h2>
+                <h2 className="text-lg font-extrabold text-ink">Manual Wallet Adjustment</h2>
               </div>
               <button
                 type="button"
@@ -1145,15 +1586,33 @@ export function CoinManagement() {
               className="w-full h-11 px-4 rounded-2xl bg-surface text-sm text-ink outline-none"
               required
             />
-            <input
-              type="number"
-              step={1}
-              value={adjustAmount}
-              onChange={(e) => setAdjustAmount(e.target.value)}
-              placeholder="Integer delta (e.g., 100 or -50)"
-              className="w-full h-11 px-4 rounded-2xl bg-surface text-sm text-ink outline-none"
-              required
-            />
+            <div className="grid grid-cols-2 gap-3">
+              <input
+                type="number"
+                step={1}
+                value={adjustAmount}
+                onChange={(e) => setAdjustAmount(e.target.value)}
+                placeholder="Delta (e.g. 10 or -5)"
+                className="w-full h-11 px-4 rounded-2xl bg-surface text-sm text-ink outline-none"
+                required
+              />
+              <select
+                value={adjustCurrency}
+                onChange={(e) => setAdjustCurrency(e.target.value as "COIN" | "SPARKS")}
+                className="w-full h-11 px-3 rounded-2xl bg-surface text-sm font-semibold text-ink outline-none"
+              >
+                <option value="COIN">{coinName} (Withdrawable)</option>
+                <option value="SPARKS">{sparksName} (Free / Non-withdrawable)</option>
+              </select>
+            </div>
+            <label className="flex items-center gap-2 text-xs font-semibold text-ink cursor-pointer">
+              <input
+                type="checkbox"
+                checked={adjustUnfreeze}
+                onChange={(e) => setAdjustUnfreeze(e.target.checked)}
+              />
+              Unfreeze wallet if balances are non-negative after adjustment
+            </label>
             <input
               type="text"
               value={adjustNote}

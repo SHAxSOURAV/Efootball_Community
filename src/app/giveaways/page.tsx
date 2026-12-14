@@ -6,6 +6,7 @@ import { Eye, Pencil, Plus } from "lucide-react";
 import { DashboardShell } from "@/components/DashboardShell";
 import { GiveawayDetailModal } from "@/components/giveaways/GiveawayDetailModal";
 import { GiveawayFormModal } from "@/components/giveaways/GiveawayFormModal";
+import { PromoSparksConfigPanel } from "@/components/giveaways/PromoSparksConfigPanel";
 import {
   DailyBonusConfigPanel,
   ReferralConfigPanel,
@@ -14,7 +15,7 @@ import { adminGiveawayService } from "@/services/admin_api";
 import type { GiveawayRecord } from "@/types";
 import { formatLocalDateTime } from "@/utils/dateTime";
 
-type WorkspaceTab = "giveaways" | "daily_bonus" | "referrals";
+type WorkspaceTab = "giveaways" | "daily_bonus" | "referrals" | "home_promo";
 
 export default function GiveawaysPage() {
   const queryClient = useQueryClient();
@@ -66,6 +67,7 @@ export default function GiveawaysPage() {
             { id: "giveaways", label: "Giveaways" },
             { id: "daily_bonus", label: "Daily Bonus" },
             { id: "referrals", label: "Referrals" },
+            { id: "home_promo", label: "Home Promo" },
           ] as const
         ).map((t) => (
           <button
@@ -118,7 +120,7 @@ export default function GiveawaysPage() {
                   <th className="py-2.5 pr-4 font-semibold">Title</th>
                   <th className="py-2.5 pr-4 font-semibold">Price / Cap</th>
                   <th className="py-2.5 pr-4 font-semibold">Entries / Users</th>
-                  <th className="py-2.5 pr-4 font-semibold">Sparks</th>
+                  <th className="py-2.5 pr-4 font-semibold">Spent</th>
                   <th className="py-2.5 pr-4 font-semibold">Status</th>
                   <th className="py-2.5 pr-4 font-semibold">Ends</th>
                   <th className="py-2.5 font-semibold text-right">Actions</th>
@@ -132,7 +134,13 @@ export default function GiveawaysPage() {
                       <div className="text-ink-secondary">{g.prizeSummary}</div>
                     </td>
                     <td className="py-3 pr-4 tabular-nums">
-                      <div>{g.entryPriceSparks} Sparks</div>
+                      <div>
+                        {g.currencyMode === "coin_only"
+                          ? `${g.entryPriceCoins ?? 0} COIN only`
+                          : g.entryPriceSparks === 0
+                          ? "Free"
+                          : `${g.entryPriceSparks} Sparks / ${g.entryPriceCoins ?? g.entryPriceSparks / 10} COIN`}
+                      </div>
                       <div className="text-ink-secondary">
                         {g.maxEntriesPerUser === 1
                           ? "Single entry"
@@ -145,7 +153,7 @@ export default function GiveawaysPage() {
                       {g.totalEntries} / {g.uniqueParticipants}
                     </td>
                     <td className="py-3 pr-4 tabular-nums font-semibold">
-                      {g.totalSparksSpent}
+                      {g.totalSparksSpent}S · {g.totalCoinsSpent ?? 0}C
                     </td>
                     <td className="py-3 pr-4">
                       <span className="px-2.5 py-1 rounded-full bg-canvas text-[11px] font-semibold uppercase text-ink">
@@ -199,6 +207,7 @@ export default function GiveawaysPage() {
 
       {tab === "daily_bonus" ? <DailyBonusConfigPanel /> : null}
       {tab === "referrals" ? <ReferralConfigPanel /> : null}
+      {tab === "home_promo" ? <PromoSparksConfigPanel /> : null}
 
       {formOpen ? (
         <GiveawayFormModal

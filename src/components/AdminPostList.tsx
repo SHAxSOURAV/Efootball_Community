@@ -137,7 +137,7 @@ export function AdminPostList({
               setSearch(e.target.value);
               setPage(1);
             }}
-            placeholder="Search posts, headlines, or tags..."
+            placeholder="Search..."
             className="bg-transparent text-sm text-ink placeholder:text-ink-muted outline-none w-full"
           />
         </div>

@@ -83,7 +83,7 @@ export function GiveawayDetailModal({ giveawayId, onClose }: Props) {
     mutationFn: () => adminGiveawayService.cancel(giveawayId, cancelReason.trim()),
     onSuccess: () => {
       setShowCancelBox(false);
-      setBanner("Giveaway cancelled and Sparks refunded.");
+      setBanner("Giveaway cancelled and entries refunded.");
       refresh();
     },
   });
@@ -157,15 +157,20 @@ export function GiveawayDetailModal({ giveawayId, onClose }: Props) {
               </div>
             </div>
             <div className="p-4 rounded-xl bg-surface">
-              <div className="text-xs text-ink-secondary">Sparks Spent</div>
+              <div className="text-xs text-ink-secondary">Spent</div>
               <div className="text-lg font-bold text-ink tabular-nums mt-0.5">
-                {g.totalSparksSpent}
+                {g.totalSparksSpent}S · {g.totalCoinsSpent ?? 0}C
               </div>
             </div>
             <div className="p-4 rounded-xl bg-surface">
               <div className="text-xs text-ink-secondary">Entry Rule</div>
               <div className="text-sm font-bold text-ink tabular-nums mt-1">
-                {g.entryPriceSparks} Sparks |{" "}
+                {g.currencyMode === "coin_only"
+                  ? `${g.entryPriceCoins ?? 0} COIN`
+                  : g.entryPriceSparks === 0
+                  ? "Free"
+                  : `${g.entryPriceSparks}S / ${g.entryPriceCoins ?? g.entryPriceSparks / 10}C`}{" "}
+                |{" "}
                 {g.maxEntriesPerUser === 1
                   ? "Single entry"
                   : g.maxEntriesPerUser
@@ -236,7 +241,7 @@ export function GiveawayDetailModal({ giveawayId, onClose }: Props) {
             <input
               value={cancelReason}
               onChange={(e) => setCancelReason(e.target.value)}
-              placeholder="Cancellation reason (all Sparks will be refunded)"
+              placeholder="Cancellation reason (all COIN & Sparks will be refunded)"
               className="flex-1 px-3.5 py-2 rounded-xl bg-canvas text-xs text-ink outline-none"
             />
             <button

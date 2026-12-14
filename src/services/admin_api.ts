@@ -6,7 +6,12 @@ import {
   AdminChatMessageItem,
   AdminChatMessagesData,
   AdminChartsStats,
+  AdminMarketplaceMessage,
+  AdminMarketplaceOrder,
+  AdminMarketplaceThread,
+  AdminMarketplaceThreadDetail,
   AdminNotificationListMeta,
+  AdminResolveOrderPayload,
   AdminNotificationRecord,
   AdminOverviewStats,
   AdminPostRecord,
@@ -18,11 +23,15 @@ import {
   AnnouncementRecord,
   AnnouncementTargetUserOption,
   ApiResponse,
+  AppReleaseRecord,
   AuditLogEntry,
   AuthSessionData,
   BlockedDomainsSummary,
   CoinBanRecord,
   CreateAnnouncementPayload,
+  CreateReleasePayload,
+  CreateReleaseUploadUrlData,
+  CreateReleaseUploadUrlPayload,
   DailyBonusConfigRecord,
   FeedbackItem,
   GiveawayDetailResponse,
@@ -35,6 +44,8 @@ import {
   LegalDocType,
   LegalDocumentData,
   ManageStatusPayload,
+  PromoSparksAdminData,
+  PromoSparksConfigRecord,
   PublishLegalPayload,
   ReconciliationReport,
   ReferralConfigRecord,
@@ -42,7 +53,11 @@ import {
   TopUpListMeta,
   TopUpRequestRecord,
   UpdateAnnouncementPayload,
+  UpdateReleasePayload,
   WalletConfigRecord,
+  WithdrawListMeta,
+  WithdrawMode,
+  WithdrawRequestRecord,
 } from "@/types";
 
 export const ADMIN_API_URL =
@@ -112,6 +127,7 @@ adminClient.interceptors.response.use(
       error.response?.status === 401 &&
       originalRequest &&
       !originalRequest._retry &&
+      !originalRequest.url?.includes("/admin/auth/sign-in") &&
       !originalRequest.url?.includes("/auth/sign-in") &&
       !originalRequest.url?.includes("/auth/refresh-token")
     ) {
@@ -139,7 +155,7 @@ adminClient.interceptors.response.use(
 export const adminAuthService = {
   signIn: async (payload: { email: string; password: string }) => {
     const res = await adminClient.post<ApiResponse<AuthSessionData>>(
-      "/auth/sign-in",
+      "/admin/auth/sign-in",
       payload
     );
     return res.data;
@@ -452,11 +468,44 @@ export const adminCoinService = {
   adjustBalance: async (payload: {
     targetAuthId: string;
     amount: number;
+    currency: "COIN" | "SPARKS";
+    unfreezeWallet?: boolean;
     note: string;
     idempotencyKey: string;
   }) => {
     const res = await adminClient.post<ApiResponse<Record<string, unknown>>>(
       "/admin/coins/adjust",
+      payload
+    );
+    return res.data;
+  },
+
+  getWithdraws: async (params: {
+    status?: string;
+    search?: string;
+    page?: number;
+    limit?: number;
+  }) => {
+    const res = await adminClient.get<
+      ApiResponse<WithdrawRequestRecord[]> & { meta?: WithdrawListMeta }
+    >("/admin/coins/withdraws", { params });
+    return res.data;
+  },
+
+  approveWithdraw: async (
+    id: string,
+    payload: { payoutTrxId: string; adminNote?: string | null }
+  ) => {
+    const res = await adminClient.post<ApiResponse<WithdrawRequestRecord>>(
+      `/admin/coins/withdraws/${id}/approve`,
+      payload
+    );
+    return res.data;
+  },
+
+  rejectWithdraw: async (id: string, payload: { adminNote: string }) => {
+    const res = await adminClient.post<ApiResponse<WithdrawRequestRecord>>(
+      `/admin/coins/withdraws/${id}/reject`,
       payload
     );
     return res.data;
@@ -508,7 +557,8 @@ export const adminCoinService = {
   },
 
   updateConfig: async (payload: {
-    bkashNumber: string;
+    bkashNumber?: string;
+    withdrawMode?: WithdrawMode;
     currentPassword: string;
   }) => {
     const res = await adminClient.patch<ApiResponse<WalletConfigRecord>>(
@@ -855,6 +905,19 @@ export const adminRewardsService = {
     );
     return res.data;
   },
+  getPromoConfig: async () => {
+    const res = await adminClient.get<ApiResponse<PromoSparksAdminData>>(
+      "/admin/rewards/promo/config"
+    );
+    return res.data;
+  },
+  updatePromoConfig: async (payload: Partial<PromoSparksConfigRecord>) => {
+    const res = await adminClient.patch<ApiResponse<PromoSparksConfigRecord>>(
+      "/admin/rewards/promo/config",
+      payload
+    );
+    return res.data;
+  },
 };
 
 export const adminChatService = {
@@ -956,6 +1019,113 @@ export const adminNotificationService = {
   clearAll: async () => {
     const res = await adminClient.delete<ApiResponse<{ deletedCount: number }>>(
       "/notification/clear-all"
+    );
+    return res.data;
+  },
+};
+
+export const adminReleaseService = {
+  list: async (params?: { platform?: string; page?: number; limit?: number }) => {
+    const res = await adminClient.get<ApiResponse<AppReleaseRecord[]>>(
+      "/admin/releases/",
+      { params }
+    );
+    return res.data;
+  },
+
+  createUploadUrl: async (payload: CreateReleaseUploadUrlPayload) => {
+    const res = await adminClient.post<ApiResponse<CreateReleaseUploadUrlData>>(
+      "/admin/releases/upload-url",
+      payload
+    );
+    return res.data;
+  },
+
+  uploadToPresignedUrl: (
+    uploadUrl: string,
+    file: File,
+    requiredHeaders: Record<string, string>,
+    onProgress?: (percent: number) => void
+  ) =>
+    new Promise<void>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("PUT", uploadUrl);
+      Object.entries(requiredHeaders).forEach(([k, v]) => {
+        xhr.setRequestHeader(k, v);
+      });
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable && onProgress) {
+          onProgress(Math.round((event.loaded / event.total) * 100));
+        }
+      };
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          onProgress?.(100);
+          resolve();
+          return;
+        }
+        reject(new Error(`Storage upload failed (${xhr.status})`));
+      };
+      xhr.onerror = () => {
+        reject(new Error("Storage upload failed. Check bucket CORS or network."));
+      };
+      xhr.send(file);
+    }),
+
+  create: async (payload: CreateReleasePayload) => {
+    const res = await adminClient.post<ApiResponse<AppReleaseRecord>>(
+      "/admin/releases/",
+      payload
+    );
+    return res.data;
+  },
+
+  update: async (id: string, payload: UpdateReleasePayload) => {
+    const res = await adminClient.patch<ApiResponse<AppReleaseRecord>>(
+      `/admin/releases/${id}`,
+      payload
+    );
+    return res.data;
+  },
+
+  remove: async (id: string) => {
+    const res = await adminClient.delete<ApiResponse<null>>(
+      `/admin/releases/${id}`
+    );
+    return res.data;
+  },
+};
+
+export const adminMarketplaceService = {
+  listThreads: async (params?: { tab?: string; search?: string; page?: number; limit?: number }) => {
+    const res = await adminClient.get<
+      ApiResponse<AdminMarketplaceThread[]> & {
+        meta?: { page: number; limit: number; total: number; totalPage: number };
+      }
+    >("/admin/marketplace/threads", { params });
+    return res.data;
+  },
+
+  getThreadMessages: async (threadId: string, before?: string) => {
+    const res = await adminClient.get<ApiResponse<AdminMarketplaceThreadDetail>>(
+      `/admin/marketplace/threads/${threadId}/messages`,
+      { params: before ? { before, limit: 50 } : { limit: 50 } }
+    );
+    return res.data;
+  },
+
+  sendMessage: async (threadId: string, body: string) => {
+    const res = await adminClient.post<ApiResponse<AdminMarketplaceMessage>>(
+      `/admin/marketplace/threads/${threadId}/messages`,
+      { body }
+    );
+    return res.data;
+  },
+
+  resolveOrder: async (orderId: string, payload: AdminResolveOrderPayload) => {
+    const res = await adminClient.post<ApiResponse<AdminMarketplaceOrder>>(
+      `/admin/marketplace/orders/${orderId}/resolve`,
+      payload
     );
     return res.data;
   },

@@ -177,7 +177,7 @@ export default function AnnouncementsPage() {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search notices..."
+              placeholder="Search..."
               className="bg-transparent text-xs text-ink placeholder:text-ink-secondary outline-none w-full"
             />
           </div>
