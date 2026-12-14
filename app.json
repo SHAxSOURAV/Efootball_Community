@@ -32,6 +32,7 @@
       "expo-router",
       "expo-secure-store",
       "./plugins/withCleartextTraffic",
+      "./plugins/withPatchedGradle",
       "expo-asset",
       [
         "expo-splash-screen",
