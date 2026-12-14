@@ -16,6 +16,7 @@ import {
   MessageSquare,
   Newspaper,
   Scale,
+  Server,
   Smartphone,
   UserCog,
   Users,
@@ -41,6 +42,7 @@ const navItems = [
   { name: "App Releases", href: "/releases", icon: Smartphone },
   { name: "Audit Logs", href: "/audit-logs", icon: History },
   { name: "Feedback", href: "/feedback", icon: MessageSquare },
+  { name: "Infra & APIs", href: "/third-party", icon: Server },
   { name: "My Profile", href: "/profile", icon: UserCog },
   { name: "Legal & Settings", href: "/settings", icon: FileText },
 ];

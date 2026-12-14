@@ -3,10 +3,10 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "dev": "next dev -p 3001",
-    "build": "next build",
+    "dev": "node init && next dev -p 3001",
+    "build": "node init && next build",
     "postbuild": "node -e \"const fs=require('fs');if(fs.existsSync('.next/standalone')){if(fs.existsSync('public'))fs.cpSync('public','.next/standalone/public',{recursive:true});if(fs.existsSync('.next/static'))fs.cpSync('.next/static','.next/standalone/.next/static',{recursive:true});}\"",
-    "start": "next start -p 3001",
+    "start": "node init && next start -p 3001",
     "lint": "next lint"
   },
   "dependencies": {

@@ -40,6 +40,7 @@ import {
   GiveawayRecord,
   GiveawayWinnerRecord,
   HealthStatus,
+  InfrastructureHealthData,
   LegalBundleData,
   LegalDocType,
   LegalDocumentData,
@@ -1171,6 +1172,19 @@ export const adminMarketplaceService = {
     const res = await adminClient.post<ApiResponse<AdminMarketplaceOrder>>(
       `/admin/marketplace/orders/${orderId}/resolve`,
       payload
+    );
+    return res.data;
+  },
+};
+
+export const adminInfraService = {
+  getHealth: async (refresh = false) => {
+    const res = await adminClient.get<ApiResponse<InfrastructureHealthData>>(
+      "/admin/infrastructure/health",
+      {
+        params: refresh ? { refresh: true } : undefined,
+        timeout: 12000,
+      }
     );
     return res.data;
   },

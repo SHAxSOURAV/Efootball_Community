@@ -931,3 +931,84 @@ export interface AdminResolveOrderPayload {
   resolutionNote: string;
   relistListing?: boolean;
 }
+
+export type InfraHealthLevel = "healthy" | "warning" | "critical" | "error" | "disabled";
+
+export interface Ec2HealthMetrics {
+  status: InfraHealthLevel;
+  hostname: string;
+  os: string;
+  arch: string;
+  environment: string;
+  uptimeSeconds: number | null;
+  cpu: {
+    cores: number;
+    load1m: number;
+    load5m: number;
+    load15m: number;
+    usedPercent: number;
+    freePercent: number;
+  };
+  memory: {
+    totalBytes: number;
+    usedBytes: number;
+    availableBytes: number;
+    usedPercent: number;
+    freePercent: number;
+  };
+  swap: {
+    totalBytes: number;
+    usedBytes: number;
+    freeBytes: number;
+    usedPercent: number;
+  };
+  disk: {
+    mount: string;
+    totalBytes: number;
+    usedBytes: number;
+    freeBytes: number;
+    usedPercent: number;
+    freePercent: number;
+  };
+  process: {
+    pid: number;
+    rssBytes: number;
+  };
+  checkedAt: string;
+}
+
+export interface ThirdPartyQuotaProvider {
+  key: string;
+  name: string;
+  category: string;
+  plan: string;
+  endpoint?: string;
+  status: InfraHealthLevel;
+  latencyMs?: number;
+  usedBytes?: number;
+  limitBytes?: number;
+  freeBytes?: number;
+  usedValue?: number;
+  limitValue?: number;
+  freeValue?: number;
+  unit?: string;
+  usedPercent?: number;
+  freePercent?: number;
+  error?: string;
+  details?: Record<string, string | number | boolean | null | undefined>;
+}
+
+export interface InactiveIntegrationItem {
+  key: string;
+  name: string;
+  category: string;
+  reason: string;
+}
+
+export interface InfrastructureHealthData {
+  ec2: Ec2HealthMetrics;
+  providers: ThirdPartyQuotaProvider[];
+  inactiveServices: InactiveIntegrationItem[];
+  cacheTtlSeconds: number;
+  cachedAt: string | null;
+}
