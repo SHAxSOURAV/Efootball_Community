@@ -1,5 +1,5 @@
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -206,7 +206,9 @@ async def test_submit_topup_blocks_banned_user_and_device() -> None:
     with (
         patch(
             "src.app.module.wallet.wallet_topup_service._resolve_profile",
-            new=AsyncMock(return_value={"_id": user_oid, "authId": auth_oid, "name": "Ashik"}),
+            new=AsyncMock(
+                return_value={"_id": user_oid, "authId": auth_oid, "name": "Ashik"}
+            ),
         ),
         patch(
             "src.app.module.wallet.wallet_topup_service.get_active_coin_ban_for_auth",
@@ -235,7 +237,9 @@ async def test_submit_topup_blocks_banned_user_and_device() -> None:
 
 
 @pytest.mark.asyncio
-async def test_submit_topup_enforces_pending_cap_and_duplicate_trx_and_calculates_server_coins() -> None:
+async def test_submit_topup_enforces_pending_cap_and_duplicate_trx_and_calculates_server_coins() -> (
+    None
+):
     auth_oid = ObjectId()
     user_oid = ObjectId()
     req_col = MagicMock()
@@ -252,7 +256,9 @@ async def test_submit_topup_enforces_pending_cap_and_duplicate_trx_and_calculate
     with (
         patch(
             "src.app.module.wallet.wallet_topup_service._resolve_profile",
-            new=AsyncMock(return_value={"_id": user_oid, "authId": auth_oid, "name": "Ashik"}),
+            new=AsyncMock(
+                return_value={"_id": user_oid, "authId": auth_oid, "name": "Ashik"}
+            ),
         ),
         patch(
             "src.app.module.wallet.wallet_topup_service.get_active_coin_ban_for_auth",
@@ -382,7 +388,9 @@ async def test_submit_topup_enforces_pending_cap_and_duplicate_trx_and_calculate
     with (
         patch(
             "src.app.module.wallet.wallet_topup_service._resolve_profile",
-            new=AsyncMock(return_value={"_id": user_oid, "authId": auth_oid, "name": "Ashik"}),
+            new=AsyncMock(
+                return_value={"_id": user_oid, "authId": auth_oid, "name": "Ashik"}
+            ),
         ),
         patch(
             "src.app.module.wallet.wallet_topup_service.get_active_coin_ban_for_auth",
@@ -414,7 +422,9 @@ async def test_submit_topup_enforces_pending_cap_and_duplicate_trx_and_calculate
 
 
 @pytest.mark.asyncio
-async def test_admin_approve_blocks_self_approval_requires_note_and_prevents_double_approve() -> None:
+async def test_admin_approve_blocks_self_approval_requires_note_and_prevents_double_approve() -> (
+    None
+):
     req_oid = ObjectId()
     user_auth_oid = ObjectId()
     user_profile_oid = ObjectId()
@@ -487,13 +497,25 @@ async def test_admin_approve_blocks_self_approval_requires_note_and_prevents_dou
     wallet_col.find_one = AsyncMock(return_value=None)
     wallet_col.find_one_and_update = AsyncMock(
         side_effect=[
-            {"_id": ObjectId(), "coinBalance": 10, "sparksBalance": 50, "isFrozen": False},
-            {"_id": ObjectId(), "coinBalance": 16, "sparksBalance": 50, "isFrozen": False},
+            {
+                "_id": ObjectId(),
+                "coinBalance": 10,
+                "sparksBalance": 50,
+                "isFrozen": False,
+            },
+            {
+                "_id": ObjectId(),
+                "coinBalance": 16,
+                "sparksBalance": 50,
+                "isFrozen": False,
+            },
         ]
     )
     ledger_col = MagicMock()
     ledger_col.find_one = AsyncMock(return_value=None)
-    ledger_col.insert_one = AsyncMock(return_value=SimpleNamespace(inserted_id=ObjectId()))
+    ledger_col.insert_one = AsyncMock(
+        return_value=SimpleNamespace(inserted_id=ObjectId())
+    )
     audit_col = MagicMock()
     audit_col.insert_one = AsyncMock()
 
@@ -526,7 +548,10 @@ async def test_admin_approve_blocks_self_approval_requires_note_and_prevents_dou
             "src.app.module.wallet.wallet_ledger_service.AuditLog.get_pymongo_collection",
             return_value=audit_col,
         ),
-        patch("src.app.module.wallet.wallet_ledger_service.get_mongo_client", return_value=None),
+        patch(
+            "src.app.module.wallet.wallet_ledger_service.get_mongo_client",
+            return_value=None,
+        ),
     ):
         res = await WalletService.admin_approve_topup(
             {"authId": str(admin_auth_oid), "role": EnumUserRole.ADMIN},  # type: ignore[arg-type]
@@ -558,10 +583,19 @@ async def test_spend_coins_negative_balance_guard_and_idempotency() -> None:
     user_oid = ObjectId()
     ledger_col = MagicMock()
     ledger_col.find_one = AsyncMock(return_value=None)
-    ledger_col.insert_one = AsyncMock(return_value=SimpleNamespace(inserted_id=ObjectId()))
+    ledger_col.insert_one = AsyncMock(
+        return_value=SimpleNamespace(inserted_id=ObjectId())
+    )
 
     wallet_col = MagicMock()
-    wallet_col.find_one = AsyncMock(return_value={"_id": ObjectId(), "coinBalance": 10, "sparksBalance": 100, "isFrozen": False})
+    wallet_col.find_one = AsyncMock(
+        return_value={
+            "_id": ObjectId(),
+            "coinBalance": 10,
+            "sparksBalance": 100,
+            "isFrozen": False,
+        }
+    )
     wallet_col.find_one_and_update = AsyncMock(return_value=None)
 
     with (
@@ -581,7 +615,10 @@ async def test_spend_coins_negative_balance_guard_and_idempotency() -> None:
             "src.app.module.wallet.wallet_ledger_service.CoinLedger.get_pymongo_collection",
             return_value=ledger_col,
         ),
-        patch("src.app.module.wallet.wallet_ledger_service.get_mongo_client", return_value=None),
+        patch(
+            "src.app.module.wallet.wallet_ledger_service.get_mongo_client",
+            return_value=None,
+        ),
     ):
         with pytest.raises(ApiError) as low_exc:
             await WalletService.spend_coins(
@@ -613,7 +650,9 @@ async def test_spend_coins_negative_balance_guard_and_idempotency() -> None:
 
 
 @pytest.mark.asyncio
-async def test_reverse_topup_freezes_wallet_on_shortfall_and_reconcile_detects_drift() -> None:
+async def test_reverse_topup_freezes_wallet_on_shortfall_and_reconcile_detects_drift() -> (
+    None
+):
     req_oid = ObjectId()
     admin_oid = ObjectId()
     user_auth_oid = ObjectId()
@@ -634,13 +673,24 @@ async def test_reverse_topup_freezes_wallet_on_shortfall_and_reconcile_detects_d
     wallet_col = MagicMock()
     wallet_col.find_one_and_update = AsyncMock(
         side_effect=[
-            {"_id": ObjectId(), "coinBalance": 40, "sparksBalance": 25},  # ensure_wallet
-            {"_id": ObjectId(), "coinBalance": -60, "sparksBalance": 25, "isFrozen": True},
+            {
+                "_id": ObjectId(),
+                "coinBalance": 40,
+                "sparksBalance": 25,
+            },  # ensure_wallet
+            {
+                "_id": ObjectId(),
+                "coinBalance": -60,
+                "sparksBalance": 25,
+                "isFrozen": True,
+            },
         ]
     )
     ledger_col = MagicMock()
     ledger_col.find_one = AsyncMock(return_value=None)
-    ledger_col.insert_one = AsyncMock(return_value=SimpleNamespace(inserted_id=ObjectId()))
+    ledger_col.insert_one = AsyncMock(
+        return_value=SimpleNamespace(inserted_id=ObjectId())
+    )
     audit_col = MagicMock()
     audit_col.insert_one = AsyncMock()
 
@@ -661,12 +711,18 @@ async def test_reverse_topup_freezes_wallet_on_shortfall_and_reconcile_detects_d
             "src.app.module.wallet.wallet_ledger_service.AuditLog.get_pymongo_collection",
             return_value=audit_col,
         ),
-        patch("src.app.module.wallet.wallet_ledger_service.get_mongo_client", return_value=None),
+        patch(
+            "src.app.module.wallet.wallet_ledger_service.get_mongo_client",
+            return_value=None,
+        ),
     ):
         await WalletService.admin_reverse_topup(
             {"authId": str(admin_oid), "role": EnumUserRole.ADMIN},  # type: ignore[arg-type]
             str(req_oid),
-            {"adminNote": "Fake TrxID discovered later", "freezeWalletOnShortfall": True},
+            {
+                "adminNote": "Fake TrxID discovered later",
+                "freezeWalletOnShortfall": True,
+            },
         )
         rev_ledger = ledger_col.insert_one.await_args.args[0]
         assert rev_ledger["currency"] == "COIN"
@@ -1107,7 +1163,9 @@ async def test_update_config_blocks_non_super_admin_stale_jwt_and_wrong_password
 
 
 @pytest.mark.asyncio
-async def test_submit_topup_blocks_duplicate_trx_across_users_and_notifies_admin() -> None:
+async def test_submit_topup_blocks_duplicate_trx_across_users_and_notifies_admin() -> (
+    None
+):
     """Reusing another user's TrxID raises 409 Conflict and dispatches an admin alert."""
     auth_oid = ObjectId()
     other_auth_oid = ObjectId()
@@ -1144,7 +1202,13 @@ async def test_submit_topup_blocks_duplicate_trx_across_users_and_notifies_admin
     with (
         patch(
             "src.app.module.wallet.wallet_topup_service._resolve_profile",
-            new=AsyncMock(return_value={"_id": user_oid, "authId": auth_oid, "name": "SecondPlayer"}),
+            new=AsyncMock(
+                return_value={
+                    "_id": user_oid,
+                    "authId": auth_oid,
+                    "name": "SecondPlayer",
+                }
+            ),
         ),
         patch(
             "src.app.module.wallet.wallet_topup_service.get_active_coin_ban_for_auth",
@@ -1269,7 +1333,9 @@ async def test_submit_withdraw_schedule_gate_and_sparks_isolation() -> None:
     with (
         patch(
             "src.app.module.wallet.wallet_withdraw_service._resolve_profile",
-            new=AsyncMock(return_value={"_id": user_oid, "authId": auth_oid, "name": "Player"}),
+            new=AsyncMock(
+                return_value={"_id": user_oid, "authId": auth_oid, "name": "Player"}
+            ),
         ),
         patch(
             "src.app.module.wallet.wallet_withdraw_service.get_active_coin_ban_for_auth",
@@ -1279,7 +1345,10 @@ async def test_submit_withdraw_schedule_gate_and_sparks_isolation() -> None:
             "src.app.module.wallet.wallet_withdraw_service.get_or_create_wallet_config",
             new=AsyncMock(return_value=cfg_doc),
         ),
-        patch("src.app.module.wallet.wallet_config_service.utcnow", return_value=pre_launch),
+        patch(
+            "src.app.module.wallet.wallet_config_service.utcnow",
+            return_value=pre_launch,
+        ),
     ):
         with pytest.raises(ApiError) as gate_exc:
             await WalletService.submit_withdraw(
@@ -1323,7 +1392,9 @@ async def test_submit_withdraw_schedule_gate_and_sparks_isolation() -> None:
     with (
         patch(
             "src.app.module.wallet.wallet_withdraw_service._resolve_profile",
-            new=AsyncMock(return_value={"_id": user_oid, "authId": auth_oid, "name": "Player"}),
+            new=AsyncMock(
+                return_value={"_id": user_oid, "authId": auth_oid, "name": "Player"}
+            ),
         ),
         patch(
             "src.app.module.wallet.wallet_withdraw_service.get_active_coin_ban_for_auth",
@@ -1341,7 +1412,10 @@ async def test_submit_withdraw_schedule_gate_and_sparks_isolation() -> None:
             "src.app.module.wallet.wallet_withdraw_service.distributed_lock",
             return_value=_DummyLock(),
         ),
-        patch("src.app.module.wallet.wallet_ledger_service.get_mongo_client", return_value=None),
+        patch(
+            "src.app.module.wallet.wallet_ledger_service.get_mongo_client",
+            return_value=None,
+        ),
         patch(
             "src.app.module.wallet.wallet_ledger_service.Wallet.get_pymongo_collection",
             return_value=wallet_col,
@@ -1420,12 +1494,21 @@ async def test_submit_cancel_approve_and_reject_withdraw_flow() -> None:
     )
     ledger_col = MagicMock()
     ledger_col.find_one = AsyncMock(return_value=None)
-    ledger_col.insert_one = AsyncMock(return_value=SimpleNamespace(inserted_id=ObjectId()))
+    ledger_col.insert_one = AsyncMock(
+        return_value=SimpleNamespace(inserted_id=ObjectId())
+    )
 
     with (
         patch(
             "src.app.module.wallet.wallet_withdraw_service._resolve_profile",
-            new=AsyncMock(return_value={"_id": user_oid, "authId": auth_oid, "name": "Player", "email": "p@example.com"}),
+            new=AsyncMock(
+                return_value={
+                    "_id": user_oid,
+                    "authId": auth_oid,
+                    "name": "Player",
+                    "email": "p@example.com",
+                }
+            ),
         ),
         patch(
             "src.app.module.wallet.wallet_withdraw_service.get_active_coin_ban_for_auth",
@@ -1443,7 +1526,10 @@ async def test_submit_cancel_approve_and_reject_withdraw_flow() -> None:
             "src.app.module.wallet.wallet_withdraw_service.distributed_lock",
             return_value=_DummyLock(),
         ),
-        patch("src.app.module.wallet.wallet_ledger_service.get_mongo_client", return_value=None),
+        patch(
+            "src.app.module.wallet.wallet_ledger_service.get_mongo_client",
+            return_value=None,
+        ),
         patch(
             "src.app.module.wallet.wallet_withdraw_service.fire_and_forget",
             side_effect=lambda coro: coro.close(),
@@ -1490,8 +1576,22 @@ async def test_submit_cancel_approve_and_reject_withdraw_flow() -> None:
     admin_req_col = MagicMock()
     admin_req_col.find_one = AsyncMock(
         side_effect=[
-            {"_id": wd_oid, "authId": admin_oid, "userId": user_oid, "requestedCoins": 30, "netPayoutBdt": 294, "receiverNumber": "01712345678"},
-            {"_id": wd_oid, "authId": auth_oid, "userId": user_oid, "requestedCoins": 30, "netPayoutBdt": 294, "receiverNumber": "01712345678"},
+            {
+                "_id": wd_oid,
+                "authId": admin_oid,
+                "userId": user_oid,
+                "requestedCoins": 30,
+                "netPayoutBdt": 294,
+                "receiverNumber": "01712345678",
+            },
+            {
+                "_id": wd_oid,
+                "authId": auth_oid,
+                "userId": user_oid,
+                "requestedCoins": 30,
+                "netPayoutBdt": 294,
+                "receiverNumber": "01712345678",
+            },
             {"_id": ObjectId()},
         ]
     )
@@ -1573,7 +1673,9 @@ async def test_dual_currency_ledger_isolation_and_migration_idempotency() -> Non
     )
     ledger_col = MagicMock()
     ledger_col.find_one = AsyncMock(return_value=None)
-    ledger_col.insert_one = AsyncMock(return_value=SimpleNamespace(inserted_id=ObjectId()))
+    ledger_col.insert_one = AsyncMock(
+        return_value=SimpleNamespace(inserted_id=ObjectId())
+    )
 
     with (
         patch(
@@ -1612,7 +1714,9 @@ async def test_dual_currency_ledger_isolation_and_migration_idempotency() -> Non
         "bonusBalance": 15,
     }
     mig_ledger_col = MagicMock()
-    mig_ledger_col.update_many = AsyncMock(return_value=SimpleNamespace(modified_count=4))
+    mig_ledger_col.update_many = AsyncMock(
+        return_value=SimpleNamespace(modified_count=4)
+    )
     mig_ledger_col.insert_one = AsyncMock()
     mig_wallet_col = MagicMock()
     mig_wallet_col.find = MagicMock(return_value=_make_async_cursor([legacy_wallet]))
@@ -1686,3 +1790,70 @@ async def test_withdraw_routes_enforce_auth_and_season_reset_removed(
         json={"currentPassword": "pass", "confirmText": "RESET ALL"},
     )
     assert removed_reset.status_code in (404, 405)
+
+
+def test_build_sparks_earning_guide_respects_admin_toggles() -> None:
+    from src.app.module.wallet.wallet_service import build_sparks_earning_guide
+
+    now = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
+    daily_cfg = {
+        "isEnabled": True,
+        "maxStreakDay": 7,
+        "dayRewards": [1, 2, 3, 4, 5, 6, 7],
+    }
+    ref_cfg = {
+        "isEnabled": True,
+        "campaignName": "Invite & Earn Sparks",
+        "startAt": now - timedelta(days=1),
+        "endAt": now + timedelta(days=7),
+        "referrerRewardSparks": 5,
+        "inviteeRewardSparks": 2,
+        "requireFirstAction": "daily_claim",
+    }
+    promo_cfg = {
+        "isEnabled": True,
+        "dailyCapSparks": 10,
+        "postCreateRewardSparks": 2,
+        "maxPostRewardsPerDay": 2,
+        "minPostChars": 25,
+        "commentAuthorRewardSparks": 1,
+        "maxCommentRewardsPerDay": 3,
+        "minCommentChars": 8,
+        "commentPostOwnerRewardSparks": 1,
+        "likePostOwnerRewardSparks": 1,
+        "maxLikeRewardsPerDay": 5,
+    }
+
+    full = build_sparks_earning_guide(daily_cfg, ref_cfg, promo_cfg, now=now)
+    assert full["dailyPromoCapSparks"] == 10
+    assert [m["id"] for m in full["methods"]] == [
+        "daily_bonus",
+        "referral",
+        "promo_post",
+        "promo_comment",
+        "promo_comment_received",
+        "promo_like_received",
+    ]
+
+    # Disabling daily bonus + expired referral + zeroing individual promo methods removes them cleanly
+    partial = build_sparks_earning_guide(
+        {**daily_cfg, "isEnabled": False},
+        {**ref_cfg, "endAt": now - timedelta(minutes=1)},
+        {**promo_cfg, "postCreateRewardSparks": 0, "likePostOwnerRewardSparks": 0},
+        now=now,
+    )
+    assert [m["id"] for m in partial["methods"]] == [
+        "promo_comment",
+        "promo_comment_received",
+    ]
+    assert partial["dailyPromoCapSparks"] == 10
+
+    # Master promo off + referral off hides everything remaining
+    none_active = build_sparks_earning_guide(
+        {"isEnabled": False, "dayRewards": [1, 2]},
+        {**ref_cfg, "isEnabled": False},
+        {**promo_cfg, "isEnabled": False},
+        now=now,
+    )
+    assert none_active["methods"] == []
+    assert none_active["dailyPromoCapSparks"] == 0

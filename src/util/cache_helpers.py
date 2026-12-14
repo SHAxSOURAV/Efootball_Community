@@ -8,6 +8,7 @@ Provides:
 """
 
 import asyncio
+import inspect
 import json
 import random
 from collections.abc import AsyncGenerator, Callable
@@ -129,12 +130,10 @@ async def cached_get_or_set(
             except Exception:
                 pass
 
-        # 3. Fetch from primary source
-        result = (
-            await fetch_func()
-            if asyncio.iscoroutinefunction(fetch_func)
-            else fetch_func()
-        )
+        # 3. Fetch from primary source (supports async def, lambda returning coroutine, or sync)
+        result = fetch_func()
+        if inspect.isawaitable(result):
+            result = await result
 
         # 4. Save to Cache
         if client is not None:

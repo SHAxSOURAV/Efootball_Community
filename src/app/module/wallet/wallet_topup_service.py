@@ -592,7 +592,10 @@ async def admin_reverse_topup(
     note = str(payload["adminNote"])
     freeze_on_shortfall = bool(payload.get("freezeWalletOnShortfall", True))
 
+    notify_info: dict[str, Any] | None = None
+
     async def _tx(session: AsyncClientSession | None) -> dict[str, Any]:
+        nonlocal notify_info
         now = utcnow()
         req_col = TopUpRequest.get_pymongo_collection()
         updated_req = await req_col.find_one_and_update(
@@ -634,6 +637,7 @@ async def admin_reverse_topup(
 
         bal_after = int(ledger_doc["balanceAfter"])
         shortfall = abs(bal_after) if bal_after < 0 else 0
+        wallet_frozen = bool(shortfall > 0 and freeze_on_shortfall)
         await _write_coin_audit(
             admin,
             EnumAuditAction.COIN_TOPUP_REVERSED,
@@ -649,11 +653,51 @@ async def admin_reverse_topup(
                 "reversedCoins": coins_to_reverse,
                 "coinBalanceAfter": bal_after,
                 "shortfall": shortfall,
-                "walletFrozen": bool(shortfall > 0 and freeze_on_shortfall),
+                "walletFrozen": wallet_frozen,
             },
             session=session,
         )
 
+        notify_info = {
+            "userId": str(updated_req["userId"]),
+            "reversedCoins": coins_to_reverse,
+            "walletFrozen": wallet_frozen,
+            "shortfall": shortfall,
+        }
         return serialize(updated_req)
 
-    return await _run_in_transaction(_tx)
+    result = await _run_in_transaction(_tx)
+    if notify_info:
+        frozen = bool(notify_info["walletFrozen"])
+        reversed_coins = int(notify_info["reversedCoins"])
+        title = (
+            "Wallet Frozen — Top-Up Reversed"
+            if frozen
+            else "Top-Up Reversed"
+        )
+        msg = (
+            f"A top-up of {reversed_coins} COIN was reversed ({note}). "
+            f"Your wallet is temporarily frozen due to a {notify_info['shortfall']} COIN shortfall."
+            if frozen
+            else f"Your approved top-up of {reversed_coins} COIN was reversed. Reason: {note}"
+        )
+        fire_and_forget(
+            post_notification(
+                title=title,
+                message=msg,
+                to_id=notify_info["userId"],
+                sender_id=str(admin.get("userId") or ""),
+                notification_type=(
+                    EnumNotificationType.SECURITY
+                    if frozen
+                    else EnumNotificationType.PAYMENT
+                ),
+                data={
+                    "type": "wallet",
+                    "action": "topup_reversed",
+                    "requestId": str(req_oid),
+                    "walletFrozen": str(frozen).lower(),
+                },
+            )
+        )
+    return result

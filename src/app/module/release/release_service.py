@@ -15,10 +15,11 @@ from src.error.api_error import ApiError
 from src.types.auth_types import AuthUserPayload
 from src.util.base_document import utcnow
 from src.util.cache_helpers import cached_get_or_set
-from src.util.enum import EnumAuditAction
+from src.util.enum import EnumAuditAction, EnumNotificationType
 from src.util.fire_and_forget import fire_and_forget
 from src.util.http_status import status
 from src.util.logger import logger
+from src.util.post_notification import broadcast_active_players_notification
 from src.util.s3 import (
     build_public_object_url,
     delete_file_from_s3,
@@ -36,6 +37,41 @@ PRESIGNED_DOWNLOAD_TTL_SECONDS = 900
 
 def _cache_key(platform: str) -> str:
     return f"app_version:latest:{platform}"
+
+
+def _schedule_release_broadcast(
+    *,
+    release_id: str,
+    platform: str,
+    version_name: str,
+    version_code: int,
+    force_update: bool,
+) -> None:
+    title = (
+        f"Required Update: v{version_name}"
+        if force_update
+        else f"App Update Available: v{version_name}"
+    )
+    message = (
+        f"A mandatory {platform} update (v{version_name}) is ready. Tap to update now."
+        if force_update
+        else f"Version {version_name} is now live with new improvements. Tap to update."
+    )
+    fire_and_forget(
+        broadcast_active_players_notification(
+            title=title,
+            message=message,
+            notification_type=EnumNotificationType.SYSTEM,
+            data={
+                "type": "app_update",
+                "releaseId": release_id,
+                "platform": platform,
+                "versionCode": str(version_code),
+                "versionName": version_name,
+                "forceUpdate": str(force_update).lower(),
+            },
+        )
+    )
 
 
 async def invalidate_release_cache(platform: str) -> None:
@@ -201,6 +237,14 @@ async def create_release(
             },
         )
     )
+    if is_active:
+        _schedule_release_broadcast(
+            release_id=str(doc.id),
+            platform=platform,
+            version_name=version_name,
+            version_code=version_code,
+            force_update=force_update,
+        )
     return serialize(doc.model_dump(by_alias=True))
 
 
@@ -284,6 +328,14 @@ async def admin_update_release(
             metadata={"updatedFields": [k for k in updates if k != "updatedAt"]},
         )
     )
+    if not old_active and new_active:
+        _schedule_release_broadcast(
+            release_id=release_id,
+            platform=platform,
+            version_name=str(updated.get("versionName") or ""),
+            version_code=int(updated.get("versionCode") or 0),
+            force_update=bool(updated.get("forceUpdate", False)),
+        )
     return serialize(updated)
 
 
@@ -371,9 +423,12 @@ async def get_latest_app_version(
     if clean_platform not in {"android", "ios"}:
         raise ApiError(status.BAD_REQUEST, "Invalid platform")
 
+    async def _load_latest() -> dict[str, Any] | None:
+        return await _fetch_latest_active_release(clean_platform)
+
     latest = await cached_get_or_set(
         cache_key=_cache_key(clean_platform),
-        fetch_func=lambda: _fetch_latest_active_release(clean_platform),
+        fetch_func=_load_latest,
         base_ttl_seconds=LATEST_CACHE_TTL_SECONDS,
         null_ttl_seconds=30,
     )

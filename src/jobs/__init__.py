@@ -15,13 +15,16 @@ from src.app.module.announcement.announcement_analytics_service import (
 from src.app.module.giveaway.giveaway_draw_service import (
     auto_draw_ended_giveaways,
     expire_overdue_winner_claims,
+    send_winner_claim_reminders,
 )
 from src.app.module.giveaway.giveaway_entry_service import (
     sync_giveaway_lifecycle_statuses,
 )
 from src.app.module.marketplace.marketplace_resolution_service import (
     auto_release_overdue_orders,
+    send_escrow_deadline_reminders,
 )
+from src.app.module.referral.daily_bonus_service import send_daily_streak_reminders
 from src.app.module.wallet.wallet_service import (
     expire_stale_topups,
     reconcile_wallets_and_ledgers,
@@ -85,6 +88,7 @@ async def _giveaway_lifecycle_tick() -> None:
     try:
         await sync_giveaway_lifecycle_statuses()
         await auto_draw_ended_giveaways()
+        await send_winner_claim_reminders()
         await expire_overdue_winner_claims()
     except Exception as error:
         logger.error(f"Error during giveaway lifecycle tick: {error}")
@@ -92,9 +96,17 @@ async def _giveaway_lifecycle_tick() -> None:
 
 async def _marketplace_escrow_tick() -> None:
     try:
+        await send_escrow_deadline_reminders()
         await auto_release_overdue_orders()
     except Exception as error:
         logger.error(f"Error during marketplace 10h auto-release tick: {error}")
+
+
+async def _daily_streak_reminder_tick() -> None:
+    try:
+        await send_daily_streak_reminders()
+    except Exception as error:
+        logger.error(f"Error during daily bonus streak reminder tick: {error}")
 
 
 def start_jobs() -> None:
@@ -121,6 +133,11 @@ def start_jobs() -> None:
     # Release escrow coins automatically 10h after seller delivery if buyer has not responded
     scheduler.add_job(
         _marketplace_escrow_tick, IntervalTrigger(minutes=2)
+    )
+    # Evening Daily Bonus streak-at-risk reminder (21:00 Asia/Dhaka)
+    scheduler.add_job(
+        _daily_streak_reminder_tick,
+        CronTrigger(hour=21, minute=0, timezone="Asia/Dhaka"),
     )
     scheduler.start()
 

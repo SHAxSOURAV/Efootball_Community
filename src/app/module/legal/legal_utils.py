@@ -3,6 +3,13 @@ import os
 import re
 from datetime import UTC, datetime
 
+from src.app.module.legal.legal_constants import (
+    LEGAL_DEFAULT_EFFECTIVE_DATE,
+    LEGAL_DEFAULT_VERSION,
+    build_default_privacy_policy,
+    build_default_terms_and_conditions,
+    get_legal_contact_email,
+)
 from src.app.module.legal.legal_model import LegalDocType
 
 _BOLD_RE = re.compile(r"\*\*(.+?)\*\*")
@@ -102,53 +109,23 @@ def markdown_to_safe_html(markdown_text: str) -> str:
 
 
 def default_legal_document(doc_type: LegalDocType) -> dict[str, str]:
-    """Fallback store-compliant Efootball Community legal document until published in DB."""
-    contact = (
-        os.environ.get("FROM_EMAIL")
-        or os.environ.get("SMTP_MAIL")
-        or "support@example.com"
-    )
+    """Fallback feature-complete Efootball Community legal document until published in DB."""
+    contact = get_legal_contact_email()
     if doc_type == LegalDocType.PRIVACY_POLICY:
         return {
             "doc_type": doc_type.value,
             "title": "Privacy Policy",
-            "version": "1.0.0",
-            "effective_date": "2026-12-07T00:00:00Z",
-            "content": (
-                "## 1. Who We Are\n"
-                f"Efootball Community operates the Efootball Nilam mobile and web services. Contact us at [{contact}](mailto:{contact}).\n\n"
-                "## 2. Information We Collect\n"
-                "- **Account Data**: Name, email address, hashed password, or OAuth identifiers (Google / Apple).\n"
-                "- **Device & Security Logs**: Device type, browser/user-agent, IP address, and session tokens for fraud prevention.\n"
-                "- **Transactions & Media**: Payment metadata, auction/giveaway entries, and uploaded media.\n\n"
-                "## 3. Third-Party SDKs & Service Providers\n"
-                "- **OneSignal**: Push notifications using external user identifiers.\n"
-                "- **Stripe & RevenueCat**: Payment processing and subscription entitlements.\n"
-                "- **Cloudflare R2 / AWS S3 & Cloudinary**: Media hosting with automated retention cleanup.\n"
-                "- **Sentry**: Crash reporting and performance telemetry with PII scrubbing.\n\n"
-                "## 4. Account & Data Deletion\n"
-                "You can delete your account anytime inside the app (`DELETE /api/v1/auth/me`) or via our [Account Deletion Page](/legal/account-deletion). "
-                "Deleted accounts enter a 30-day soft-delete grace window and are permanently purged afterward. Temporary media expires after 2 days, chat attachments after 180 days, and compliance documents after 365 days."
-            ),
+            "version": LEGAL_DEFAULT_VERSION,
+            "effective_date": LEGAL_DEFAULT_EFFECTIVE_DATE,
+            "content": build_default_privacy_policy(contact),
         }
 
     return {
         "doc_type": doc_type.value,
         "title": "Terms & Conditions",
-        "version": "1.0.0",
-        "effective_date": "2026-12-07T00:00:00Z",
-        "content": (
-            "## 1. Acceptance of Terms\n"
-            "By accessing or using **Efootball Community**, you agree to these Terms & Conditions.\n\n"
-            "## 2. Eligibility & Account Security\n"
-            "You are responsible for safeguarding your credentials and active device sessions. Accounts violating fair-play, anti-fraud, or community rules may be suspended or banned.\n\n"
-            "## 3. Auctions (Nilam), Lotteries & Giveaways\n"
-            "All bids, entries, and settlements are final once confirmed, except where a verified reversal applies. **Apple Inc. and Google LLC are not sponsors of, nor involved in, any giveaway, lottery, or contest on Efootball Community.**\n\n"
-            "## 4. Payments & Refunds\n"
-            "Payments and digital entitlements are processed through Stripe, Apple App Store, or Google Play Billing in accordance with applicable store policies.\n\n"
-            "## 5. Contact\n"
-            f"For legal or support inquiries, email [{contact}](mailto:{contact})."
-        ),
+        "version": LEGAL_DEFAULT_VERSION,
+        "effective_date": LEGAL_DEFAULT_EFFECTIVE_DATE,
+        "content": build_default_terms_and_conditions(contact),
     }
 
 
@@ -167,7 +144,10 @@ def render_legal_page_html(
         quote=True,
     )
     app_name = html.escape(
-        os.environ.get("SERVICE_NAME") or "Efootball Community", quote=True
+        os.environ.get("SERVICE_NAME") or "ECommunity", quote=True
+    )
+    developer_name = html.escape(
+        os.environ.get("DEVELOPER_NAME") or "Sadim Hasan", quote=True
     )
     safe_title = html.escape(title, quote=True)
     safe_version = html.escape(version, quote=True)
@@ -192,12 +172,12 @@ def render_legal_page_html(
       </div>
       <h1 style="margin:0 0 8px 0;font-size:28px;font-weight:800;color:#111111;">{safe_title}</h1>
       <p style="margin:0 0 24px 0;font-size:13px;color:#63666B;">
-        Effective Date: {safe_date} &bull; Contact: <a href="mailto:{contact}" style="color:#D32F3F;text-decoration:none;">{contact}</a>
+        Effective Date: {safe_date} &bull; Developer: {developer_name} &bull; Package: <code>com.efootball.community</code> &bull; Contact: <a href="mailto:{contact}" style="color:#D32F3F;text-decoration:none;">{contact}</a>
       </p>
       {body_html}
       <hr style="border:none;border-top:1px solid #F4F5F7;margin:28px 0 18px 0;">
       <footer style="font-size:12px;color:#63666B;display:flex;flex-wrap:wrap;gap:14px;justify-content:space-between;">
-        <span>&copy; {year} {app_name}. All rights reserved.</span>
+        <span>&copy; {year} {app_name} &bull; Developed by {developer_name} (com.efootball.community). All rights reserved.</span>
         <span>
           <a href="/privacy-policy" style="color:#111111;text-decoration:none;margin-right:12px;">Privacy Policy</a>
           <a href="/terms" style="color:#111111;text-decoration:none;margin-right:12px;">Terms &amp; Conditions</a>
@@ -212,24 +192,20 @@ def render_legal_page_html(
 
 def render_account_deletion_html() -> str:
     """Public Google Play 2026 compliant Account & Data Deletion instructions page."""
-    contact = (
-        os.environ.get("FROM_EMAIL")
-        or os.environ.get("SMTP_MAIL")
-        or "support@example.com"
-    )
+    contact = get_legal_contact_email()
     markdown = (
         "## How to Delete Your Account & Data\n"
         "You can request permanent deletion of your **Efootball Community** account and associated personal data at any time:\n\n"
-        "- **In-App Deletion (Instant)**: Open the app, go to **Profile → Account Settings → Delete Account**, enter your password to confirm (`DELETE /api/v1/auth/me`).\n"
+        "- **In-App Deletion (Instant)**: Open the app, go to **Profile -> Account -> Delete Account**, and complete security confirmation (`DELETE /api/v1/auth/me`).\n"
         f"- **Web / Support Request**: If you cannot access the app, email [{contact}](mailto:{contact}) from your registered email address with the subject `Account Deletion Request`.\n\n"
         "## What Happens When You Delete\n"
         "- Your account is deactivated immediately and all active device sessions are revoked.\n"
         "- Your account enters a **30-day soft-delete retention window** (you can cancel deletion by signing back in within 30 days).\n"
-        "- After **30 days**, automated cleanup permanently purges your auth credentials, user profile, and profile media. Temporary media expires in **2 days** and chat attachments in **180 days**."
+        "- After **30 days**, automated cleanup permanently purges your auth credentials, user profile, and profile media. Temporary media expires in **2 days**, exports in **7 days**, chat attachments in **180 days**, and compliance documents in **365 days**. Immutable ledger, escrow dispute, and consent logs may be retained as required for fraud defense and accounting."
     )
     return render_legal_page_html(
         title="Account & Data Deletion",
         markdown_content=markdown,
-        version="1.0.0",
-        effective_date="2026-12-07T00:00:00Z",
+        version=LEGAL_DEFAULT_VERSION,
+        effective_date=LEGAL_DEFAULT_EFFECTIVE_DATE,
     )

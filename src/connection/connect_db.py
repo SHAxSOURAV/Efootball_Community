@@ -16,7 +16,7 @@ from src.app.module.auth.auth_model import Auth
 from src.app.module.auth.session_model import Session
 from src.app.module.chat.chat_model import Chat
 from src.app.module.chat.message_model import Message
-from src.app.module.feedback.feedback_model import Feedback
+from src.app.module.feedback.feedback_model import Feedback, FeedbackVote
 from src.app.module.giveaway.giveaway_model import (
     Giveaway,
     GiveawayDrawAudit,
@@ -97,6 +97,7 @@ DOCUMENT_MODELS = [
     AboutUs,
     ContactUs,
     Feedback,
+    FeedbackVote,
     LegalDocument,
     UserConsentLog,
     Review,

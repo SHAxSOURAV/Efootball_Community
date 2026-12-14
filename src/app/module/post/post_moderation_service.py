@@ -5,6 +5,7 @@ from typing import Any
 
 from beanie import PydanticObjectId
 from bson import ObjectId
+from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
 from src.app.module.post.post_interaction_model import PostLike
@@ -144,10 +145,29 @@ async def report_post(
         raise ApiError(status.CONFLICT, "You have already reported this post") from exc
 
     now = utcnow()
-    await post_col.update_one(
+    updated_post = await post_col.find_one_and_update(
         {"_id": oid},
         {"$inc": {"reportCount": 1}, "$set": {"lastReportedAt": now}},
+        return_document=ReturnDocument.AFTER,
     )
+    report_count = int((updated_post or {}).get("reportCount") or 1)
+    if report_count >= 3 and await should_send_dedup_notification(
+        f"admin_post_report_alert:{oid}", ttl_seconds=86400
+    ):
+        snippet = str(existing.get("title") or existing.get("content") or "Post")[:60]
+        fire_and_forget(
+            post_notification(
+                title="Post Flagged by Multiple Users",
+                message=f"'{snippet}' reached {report_count} reports ({payload['reason']}).",
+                to_id=None,
+                notification_type=EnumNotificationType.POST,
+                data={
+                    "type": "post_report_threshold",
+                    "postId": str(oid),
+                    "reportCount": str(report_count),
+                },
+            )
+        )
     return {"_id": str(report_doc.id), "reason": report_doc.reason}
 
 

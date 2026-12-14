@@ -155,6 +155,14 @@ async def edit_offer(
             offer_id=offer_oid,
             offer_snapshot=offer_dict,
         )
+        fire_and_forget(
+            notify_marketplace_users(
+                [str(thread["buyerAuthId"])],
+                "Trade Offer Updated",
+                f"{seller_name} updated the offer on '{thread['listingTitle']}' to {amount} COIN.",
+                str(thread["_id"]),
+            )
+        )
     return offer_dict
 
 
@@ -334,6 +342,30 @@ async def accept_offer(
         f"{expected_amount} COIN is held in escrow for '{thread['listingTitle']}'. Deliver the ID to start the 10h confirmation window.",
         str(thread["_id"]),
     )
+    competing_threads = (
+        await MarketplaceThread.get_pymongo_collection()
+        .find(
+            {
+                "listingId": thread["listingId"],
+                "_id": {"$ne": thread["_id"]},
+                "isDeleted": {"$ne": True},
+            },
+            {"_id": 1, "buyerAuthId": 1},
+        )
+        .limit(100)
+        .to_list(length=100)
+    )
+    for comp in competing_threads:
+        comp_buyer = str(comp.get("buyerAuthId") or "")
+        if comp_buyer and comp_buyer != str(buyer_auth_oid):
+            fire_and_forget(
+                notify_marketplace_users(
+                    [comp_buyer],
+                    "Listing Reserved in Another Deal",
+                    f"'{thread['listingTitle']}' is now in escrow with another buyer.",
+                    str(comp["_id"]),
+                )
+            )
     return order_data
 
 

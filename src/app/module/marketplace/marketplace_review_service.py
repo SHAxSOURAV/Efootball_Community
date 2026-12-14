@@ -18,7 +18,11 @@ from src.app.module.user.user_model import User
 from src.error.api_error import ApiError
 from src.types.auth_types import AuthUserPayload
 from src.util.base_document import utcnow
+from src.util.enum import EnumNotificationType
+from src.util.fire_and_forget import fire_and_forget
 from src.util.http_status import status
+from src.util.logger import logger
+from src.util.post_notification import post_notification, resolve_profile_user_ids
 from src.util.serialize import serialize
 
 COMPLETED_ORDER_STATUSES = ("COMPLETED", "AUTO_RELEASED", "SPLIT_RESOLVED")
@@ -29,6 +33,41 @@ def _oid(val: Any, label: str = "ID") -> ObjectId:
         return ObjectId(str(val))
     except Exception as exc:
         raise ApiError(status.BAD_REQUEST, f"Invalid {label} format") from exc
+
+
+async def _notify_review_received(
+    *,
+    reviewer_auth_oid: ObjectId,
+    reviewer_user_id: str,
+    target_auth_oid: ObjectId,
+    order_id: ObjectId,
+    rating: int,
+    was_edited: bool,
+) -> None:
+    try:
+        reviewer_doc = await User.get_pymongo_collection().find_one(
+            {"authId": reviewer_auth_oid}, {"name": 1}
+        )
+        reviewer_name = (reviewer_doc or {}).get("name") or "A trader"
+        profile_map = await resolve_profile_user_ids([str(target_auth_oid)])
+        target_user_id = profile_map.get(str(target_auth_oid))
+        if not target_user_id:
+            return
+        await post_notification(
+            title="Trade Review Updated" if was_edited else "New Trade Review",
+            message=f"{reviewer_name} rated your Buy & Sell trade {rating}/5 stars.",
+            to_id=target_user_id,
+            sender_id=reviewer_user_id,
+            notification_type=EnumNotificationType.MARKETPLACE,
+            data={
+                "type": "marketplace_review",
+                "targetAuthId": str(target_auth_oid),
+                "orderId": str(order_id),
+                "rating": str(rating),
+            },
+        )
+    except Exception as exc:
+        logger.warning(f"Non-critical marketplace review notification skipped: {exc}")
 
 
 async def upsert_lifetime_review(
@@ -99,6 +138,17 @@ async def upsert_lifetime_review(
         doc = review.model_dump(by_alias=True)
 
     await refresh_seller_trust_scores(target_auth_oid)
+
+    fire_and_forget(
+        _notify_review_received(
+            reviewer_auth_oid=reviewer_auth_oid,
+            reviewer_user_id=str(user_data.get("userId") or ""),
+            target_auth_oid=target_auth_oid,
+            order_id=completed_order["_id"],
+            rating=rating,
+            was_edited=bool(existing is not None),
+        )
+    )
 
     out = serialize(doc)
     out["wasEdited"] = bool(existing is not None)

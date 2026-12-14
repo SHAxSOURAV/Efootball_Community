@@ -155,3 +155,24 @@ async def test_legal_bundle_and_reconsent_check(
     assert status_outdated["requiresReconsent"] is True
     status_ok = await legal_service.check_user_reconsent("1.1.0", "1.0.0")
     assert status_ok["requiresReconsent"] is False
+
+
+def test_default_legal_documents_cover_live_platform_features() -> None:
+    """Default Terms & Privacy cover Buy & Sell escrow, Coin/Sparks, Giveaways, Feedback & disclaimers."""
+    from src.app.module.legal.legal_model import LegalDocType
+    from src.app.module.legal.legal_utils import default_legal_document
+
+    privacy = default_legal_document(LegalDocType.PRIVACY_POLICY)
+    terms = default_legal_document(LegalDocType.TERMS_AND_CONDITIONS)
+
+    assert privacy["version"] == "2.0.0"
+    assert terms["version"] == "2.0.0"
+    assert "Buy & Sell" in privacy["content"]
+    assert "Public Feedback" in privacy["content"]
+    assert "TrxID" in privacy["content"]
+    assert "Konami" in terms["content"]
+    assert "10 hours" in terms["content"]
+    assert "72 hours" in terms["content"]
+    assert "LIMITATION OF LIABILITY" in terms["content"].upper()
+    assert "AS IS" in terms["content"]
+    assert "Indemnification" in terms["content"]

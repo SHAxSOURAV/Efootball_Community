@@ -228,6 +228,26 @@ async def register_referral_on_signup(
         {"_id": invitee_auth_oid},
         {"$set": {"referredByAuthId": referrer["_id"], "updatedAt": now}},
     )
+    high_risk = {
+        "SAME_DEVICE_AS_REFERRER",
+        "DUPLICATE_CANONICAL_EMAIL",
+        "REFERRED_ON_DELETED_ACCOUNT",
+    }
+    if any(flag in high_risk for flag in fraud_flags):
+        fire_and_forget(
+            post_notification(
+                title="Suspicious Referral Flagged",
+                message=f"Signup via code {cleaned_code} triggered fraud flags: {', '.join(fraud_flags)}.",
+                to_id=None,
+                notification_type=EnumNotificationType.SECURITY,
+                data={
+                    "type": "referral_fraud",
+                    "referralId": str(doc["_id"]),
+                    "referralCode": cleaned_code,
+                    "flags": ",".join(fraud_flags),
+                },
+            )
+        )
     return doc
 
 

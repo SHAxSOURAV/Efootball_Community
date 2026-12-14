@@ -45,6 +45,13 @@ class DailyBonusState(TimestampedDocument):
         name = "daily_bonus_states"
         indexes = [
             pymongo.IndexModel([("authId", pymongo.ASCENDING)], unique=True),
+            pymongo.IndexModel(
+                [
+                    ("currentStreak", pymongo.ASCENDING),
+                    ("lastClaimDateStr", pymongo.ASCENDING),
+                ],
+                name="streak_at_risk_idx",
+            ),
         ]
 
 

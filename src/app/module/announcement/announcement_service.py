@@ -15,6 +15,7 @@ from src.app.module.announcement.announcement_analytics_service import (
 )
 from src.app.module.announcement.announcement_audience_service import (
     active_auth_base_filter,
+    build_audience_auth_filter,
     estimate_audience_count,
     load_targets_map,
     replace_announcement_targets,
@@ -33,11 +34,41 @@ from src.connection.socket_server import sio
 from src.error.api_error import ApiError
 from src.types.auth_types import AuthUserPayload
 from src.util.base_document import utcnow
-from src.util.enum import EnumAuditAction, EnumSocketEvent
+from src.util.enum import EnumAuditAction, EnumNotificationType, EnumSocketEvent
 from src.util.fire_and_forget import fire_and_forget
 from src.util.http_status import status
 from src.util.logger import logger
+from src.util.post_notification import broadcast_active_players_notification
 from src.util.serialize import serialize
+
+
+def _schedule_announcement_broadcast(
+    *,
+    announcement_id: str,
+    title: str,
+    content: str,
+    priority: str,
+    audience: str,
+    target_roles: list[str],
+    target_auth_ids: list[str],
+) -> None:
+    snippet = " ".join(content.strip().split())
+    if len(snippet) > 120:
+        snippet = f"{snippet[:117].rstrip()}..."
+    auth_filter = build_audience_auth_filter(audience, target_roles, target_auth_ids)
+    fire_and_forget(
+        broadcast_active_players_notification(
+            title=f"Announcement: {title}",
+            message=snippet or "Tap to read the latest announcement.",
+            notification_type=EnumNotificationType.ANNOUNCEMENT,
+            auth_filter=auth_filter,
+            data={
+                "type": "announcement",
+                "announcementId": announcement_id,
+                "priority": priority,
+            },
+        )
+    )
 
 
 def _compute_content_hash(title: str, content: str) -> str:
@@ -239,6 +270,15 @@ async def create_announcement(
                     target_auth_ids,
                     str(ann.priority),
                 )
+            )
+            _schedule_announcement_broadcast(
+                announcement_id=str(ann.id),
+                title=title,
+                content=content,
+                priority=str(ann.priority.value),
+                audience=audience,
+                target_roles=target_roles,
+                target_auth_ids=target_auth_ids,
             )
 
     await _write_audit(
@@ -460,6 +500,15 @@ async def publish_announcement(
                 t["authIds"],
                 ann.priority.value,
             )
+        )
+        _schedule_announcement_broadcast(
+            announcement_id=announcement_id,
+            title=ann.title,
+            content=ann.content,
+            priority=ann.priority.value,
+            audience=ann.audience.value,
+            target_roles=t["roles"],
+            target_auth_ids=t["authIds"],
         )
     await _write_audit(
         admin_user,

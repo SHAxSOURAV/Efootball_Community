@@ -433,3 +433,85 @@ async def admin_restore_user_streak(
         }
     )
     return serialize(updated)
+
+
+async def send_daily_streak_reminders(now_utc: datetime | None = None) -> int:
+    """Evening reminder for users with streak >= 2 who haven't claimed today (deduped 24h in Redis)."""
+    from zoneinfo import ZoneInfo
+
+    from src.connection.connect_redis import get_redis_client
+    from src.util.enum import EnumNotificationType
+    from src.util.post_notification import (
+        post_notification_batch,
+        resolve_profile_user_ids,
+    )
+
+    cfg = await get_or_create_daily_bonus_config()
+    if not cfg.get("isEnabled", True):
+        return 0
+
+    tz_name = str(cfg.get("timezone") or "Asia/Dhaka")
+    current_utc = now_utc or utcnow()
+    today_str, _, _ = _server_dates(tz_name, current_utc)
+    if current_utc.astimezone(ZoneInfo(tz_name)).hour < 20:
+        return 0
+
+    client = get_redis_client()
+    if client is not None:
+        try:
+            acquired = await client.set(
+                f"cache:dailybonus:streak_reminded:{today_str}",
+                "1",
+                nx=True,
+                ex=86400,
+            )
+            if not acquired:
+                return 0
+        except Exception:
+            pass
+
+    cursor = (
+        DailyBonusState.get_pymongo_collection()
+        .find(
+            {
+                "currentStreak": {"$gte": 2},
+                "lastClaimDateStr": {"$ne": today_str},
+                "isDeleted": {"$ne": True},
+            },
+            {"authId": 1},
+        )
+        .batch_size(500)
+    )
+    sent_total = 0
+    batch: list[str] = []
+    title = "Keep Your Daily Streak Alive!"
+    message = "Claim today's Daily Bonus before midnight to protect your Sparks streak!"
+    data = {"type": "daily_bonus", "action": "streak_reminder"}
+
+    async for row in cursor:
+        batch.append(str(row["authId"]))
+        if len(batch) >= 500:
+            user_map = await resolve_profile_user_ids(batch)
+            uids = [user_map[aid] for aid in batch if aid in user_map]
+            if uids:
+                sent_total += await post_notification_batch(
+                    recipient_user_ids=uids,
+                    title=title,
+                    message=message,
+                    notification_type=EnumNotificationType.REWARD,
+                    data=data,
+                )
+            batch = []
+
+    if batch:
+        user_map = await resolve_profile_user_ids(batch)
+        uids = [user_map[aid] for aid in batch if aid in user_map]
+        if uids:
+            sent_total += await post_notification_batch(
+                recipient_user_ids=uids,
+                title=title,
+                message=message,
+                notification_type=EnumNotificationType.REWARD,
+                data=data,
+            )
+    return sent_total

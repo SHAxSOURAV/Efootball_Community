@@ -275,3 +275,69 @@ async def post_notification_batch(
         )
 
     return len(unique_ids)
+
+
+async def broadcast_active_players_notification(
+    *,
+    title: str,
+    message: str,
+    notification_type: str = EnumNotificationType.SYSTEM,
+    data: dict[str, Any] | None = None,
+    url: str | None = None,
+    image: str | None = None,
+    send_push: bool = True,
+    emit_socket: bool = True,
+    auth_filter: dict[str, Any] | None = None,
+    batch_size: int = 500,
+) -> int:
+    """Streams active players in batches and dispatches in-app + socket + push."""
+    from src.app.module.auth.auth_model import Auth
+    from src.util.enum import EnumUserRole
+
+    query = auth_filter or {
+        "role": EnumUserRole.USER,
+        "isDeleted": {"$ne": True},
+        "isBlocked": {"$ne": True},
+        "isActive": True,
+        "status": "ACTIVE",
+    }
+    cursor = Auth.get_pymongo_collection().find(query, {"_id": 1}).batch_size(batch_size)
+    sent_count = 0
+    batch: list[str] = []
+
+    async for auth_doc in cursor:
+        batch.append(str(auth_doc["_id"]))
+        if len(batch) >= batch_size:
+            user_map = await resolve_profile_user_ids(batch)
+            profile_ids = [user_map[aid] for aid in batch if aid in user_map]
+            if profile_ids:
+                sent_count += await post_notification_batch(
+                    recipient_user_ids=profile_ids,
+                    title=title,
+                    message=message,
+                    notification_type=notification_type,
+                    data=data,
+                    url=url,
+                    image=image,
+                    send_push=send_push,
+                    emit_socket=emit_socket,
+                )
+            batch = []
+
+    if batch:
+        user_map = await resolve_profile_user_ids(batch)
+        profile_ids = [user_map[aid] for aid in batch if aid in user_map]
+        if profile_ids:
+            sent_count += await post_notification_batch(
+                recipient_user_ids=profile_ids,
+                title=title,
+                message=message,
+                notification_type=notification_type,
+                data=data,
+                url=url,
+                image=image,
+                send_push=send_push,
+                emit_socket=emit_socket,
+            )
+
+    return sent_count

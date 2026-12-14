@@ -59,7 +59,11 @@ async def admin_adjust_balance(
     profile = await _resolve_profile(target_auth_oid)
     target_user_oid = ObjectId(str(profile["_id"]))
 
+    created_flag = False
+    unfroze_flag = False
+
     async def _tx(session: AsyncClientSession | None) -> dict[str, Any]:
+        nonlocal created_flag, unfroze_flag
         ledger_doc, created = await apply_wallet_ledger_mutation(
             auth_oid=target_auth_oid,
             user_oid=target_user_oid,
@@ -78,6 +82,7 @@ async def admin_adjust_balance(
         if not created:
             return serialize(ledger_doc)
 
+        created_flag = True
         unfroze = False
         if unfreeze_wallet:
             w_doc = await Wallet.get_pymongo_collection().find_one(
@@ -95,6 +100,7 @@ async def admin_adjust_balance(
                 session=session,
             )
             unfroze = True
+            unfroze_flag = True
 
         await _write_coin_audit(
             admin,
@@ -115,7 +121,31 @@ async def admin_adjust_balance(
         )
         return serialize(ledger_doc)
 
-    return await _run_in_transaction(_tx)
+    result = await _run_in_transaction(_tx)
+    if created_flag:
+        unit_label = "COIN" if currency == "COIN" else "Sparks"
+        verb = "credited to" if amount > 0 else "deducted from"
+        unfreeze_suffix = " Your wallet has also been unfrozen." if unfroze_flag else ""
+        fire_and_forget(
+            post_notification(
+                title="Wallet Balance Updated",
+                message=(
+                    f"{abs(amount)} {unit_label} was {verb} your wallet by Admin."
+                    f"{unfreeze_suffix} Reason: {note}"
+                ),
+                to_id=str(target_user_oid),
+                sender_id=str(admin.get("userId") or ""),
+                notification_type=EnumNotificationType.PAYMENT,
+                data={
+                    "type": "wallet",
+                    "action": "admin_adjustment",
+                    "currency": currency,
+                    "amount": str(amount),
+                    "unfrozeWallet": str(unfroze_flag).lower(),
+                },
+            )
+        )
+    return result
 
 
 async def admin_create_ban(
@@ -227,6 +257,24 @@ async def admin_revoke_ban(
         note=revoke_note,
         metadata={"banId": str(ban_oid)},
     )
+    target_user_id = str(updated.get("userId") or "")
+    if not target_user_id and updated.get("authId"):
+        try:
+            prof = await _resolve_profile(ObjectId(str(updated["authId"])))
+            target_user_id = str(prof["_id"])
+        except Exception:
+            target_user_id = ""
+    if target_user_id:
+        fire_and_forget(
+            post_notification(
+                title="Wallet Access Restored",
+                message="Your wallet restriction has been lifted. You can now use all wallet features.",
+                to_id=target_user_id,
+                sender_id=str(admin.get("userId") or ""),
+                notification_type=EnumNotificationType.SECURITY,
+                data={"type": "wallet", "action": "coin_unban", "banId": str(ban_oid)},
+            )
+        )
     return serialize(updated)
 
 

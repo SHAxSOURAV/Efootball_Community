@@ -190,3 +190,60 @@ async def test_intermediate_force_update_blocks_older_builds(
     post_forced_build = await release_service.get_latest_app_version("android", 2)
     assert post_forced_build["hasUpdate"] is True
     assert post_forced_build["forceUpdate"] is False
+
+
+@pytest.mark.asyncio
+async def test_cached_get_or_set_awaits_lambda_coroutine_and_app_version_cache_miss(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Cache misses with coroutine-returning lambdas must await cleanly without 400 TypeError."""
+    from contextlib import asynccontextmanager
+
+    from src.util.cache_helpers import cached_get_or_set
+
+    @asynccontextmanager
+    async def _no_lock(*_args: object, **_kwargs: object):
+        yield True
+
+    monkeypatch.setattr("src.util.cache_helpers.get_redis_client", lambda: None)
+    monkeypatch.setattr("src.util.cache_helpers.distributed_lock", _no_lock)
+
+    async def _sample_async(val: str) -> dict[str, str]:
+        return {"ok": val}
+
+    resolved = await cached_get_or_set(
+        cache_key="test:lambda_coro",
+        fetch_func=lambda: _sample_async("awaited"),
+    )
+    assert resolved == {"ok": "awaited"}
+
+    sample_release = {
+        "id": "rel_4",
+        "platform": "android",
+        "versionCode": 5,
+        "versionName": "1.3.0",
+        "objectKey": "releases/android/v1.3.0-b5.apk",
+        "downloadUrl": "https://cdn.example/releases/android/v1.3.0-b5.apk",
+        "fileSize": 2048,
+        "sha256": "d" * 64,
+        "changelog": "Fix",
+        "forceUpdate": False,
+        "minRequiredVersionCode": None,
+        "releasedAt": datetime.now(UTC).isoformat(),
+    }
+
+    async def fake_fetch(platform: str) -> dict[str, object]:
+        assert platform == "android"
+        return sample_release
+
+    monkeypatch.setattr(release_service, "_fetch_latest_active_release", fake_fetch)
+    monkeypatch.setattr(
+        release_service,
+        "config",
+        SimpleNamespace(s3=SimpleNamespace(public_url="https://cdn.example")),
+    )
+
+    res = await release_service.get_latest_app_version("android", 4)
+    assert res["hasUpdate"] is True
+    assert res["latest"]["versionCode"] == 5
+

@@ -30,9 +30,11 @@ from src.connection.connect_redis import get_redis_client
 from src.error.api_error import ApiError
 from src.util.base_document import utcnow
 from src.util.cache_helpers import cached_get_or_set, distributed_lock
-from src.util.enum import EnumAuditAction, EnumUserRole
+from src.util.enum import EnumAuditAction, EnumNotificationType, EnumUserRole
+from src.util.fire_and_forget import fire_and_forget
 from src.util.http_status import status
 from src.util.logger import logger
+from src.util.post_notification import post_notification
 from src.util.serialize import serialize
 
 _PROMO_CACHE_KEY = "promo_sparks:config"
@@ -519,7 +521,13 @@ async def _clawback_events(events: list[dict[str, Any]], reason: str) -> int:
     for ev in events:
         ev_oid = ev["_id"]
 
-        async def _tx(session: AsyncClientSession | None, event: dict[str, Any] = ev) -> int:
+        pending_notices: list[dict[str, Any]] = []
+
+        async def _tx(
+            session: AsyncClientSession | None,
+            event: dict[str, Any] = ev,
+            notices: list[dict[str, Any]] = pending_notices,
+        ) -> int:
             now = utcnow()
             locked = await event_col.find_one_and_update(
                 {"_id": event["_id"], "status": "credited"},
@@ -548,7 +556,7 @@ async def _clawback_events(events: list[dict[str, Any]], reason: str) -> int:
                     u = await user_col.find_one({"authId": event["actorAuthId"]}, {"_id": 1}, session=session)
                     actor_uid = u["_id"] if u else None
                 if actor_uid:
-                    await apply_wallet_ledger_mutation(
+                    actor_ledger, actor_created = await apply_wallet_ledger_mutation(
                         auth_oid=event["actorAuthId"],
                         user_oid=actor_uid,
                         ledger_type="PROMO_REWARD_CLAWBACK",
@@ -564,13 +572,22 @@ async def _clawback_events(events: list[dict[str, Any]], reason: str) -> int:
                         session=session,
                     )
                     reclaimed += actor_amt
+                    if actor_created:
+                        notices.append(
+                            {
+                                "userId": str(actor_uid),
+                                "amount": actor_amt,
+                                "frozen": int(actor_ledger["balanceAfter"]) < 0,
+                                "postId": str(event["postId"]),
+                            }
+                        )
 
             if author_amt > 0:
                 if not author_uid:
                     u = await user_col.find_one({"authId": event["targetAuthorAuthId"]}, {"_id": 1}, session=session)
                     author_uid = u["_id"] if u else None
                 if author_uid:
-                    await apply_wallet_ledger_mutation(
+                    author_ledger, author_created = await apply_wallet_ledger_mutation(
                         auth_oid=event["targetAuthorAuthId"],
                         user_oid=author_uid,
                         ledger_type="PROMO_REWARD_CLAWBACK",
@@ -586,11 +603,43 @@ async def _clawback_events(events: list[dict[str, Any]], reason: str) -> int:
                         session=session,
                     )
                     reclaimed += author_amt
+                    if author_created:
+                        notices.append(
+                            {
+                                "userId": str(author_uid),
+                                "amount": author_amt,
+                                "frozen": int(author_ledger["balanceAfter"]) < 0,
+                                "postId": str(event["postId"]),
+                            }
+                        )
 
             return reclaimed
 
         try:
             clawed_total += await run_in_transaction(_tx)
+            for n in pending_notices:
+                frozen = bool(n["frozen"])
+                msg = (
+                    f"{n['amount']} promo Sparks were reclaimed ({reason}), causing a negative balance. Your wallet is temporarily frozen."
+                    if frozen
+                    else f"{n['amount']} promotional Sparks were reclaimed. Reason: {reason}."
+                )
+                fire_and_forget(
+                    post_notification(
+                        title="Wallet Frozen — Promo Clawback" if frozen else "Promo Sparks Reclaimed",
+                        message=msg,
+                        to_id=n["userId"],
+                        notification_type=(
+                            EnumNotificationType.SECURITY if frozen else EnumNotificationType.REWARD
+                        ),
+                        data={
+                            "type": "wallet" if frozen else "referral_reward",
+                            "action": "promo_clawback",
+                            "postId": n["postId"],
+                            "walletFrozen": str(frozen).lower(),
+                        },
+                    )
+                )
         except Exception as exc:
             logger.warning(f"Failed promo clawback for event {ev_oid}: {exc}")
 

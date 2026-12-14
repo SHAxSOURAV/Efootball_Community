@@ -24,7 +24,10 @@ async def get_notification(
     """Retrieve a single notification and mark it as read."""
     role = user_data["role"]
     validate_fields(query, ["notificationId"])
-    notification_oid = ObjectId(str(query["notificationId"]))
+    raw_id = str(query["notificationId"])
+    if not ObjectId.is_valid(raw_id):
+        raise ApiError(status.BAD_REQUEST, "Invalid notification ID")
+    notification_oid = ObjectId(raw_id)
 
     if _is_admin(role):
         notification = (
@@ -55,20 +58,23 @@ async def get_all_notifications(
     role = user_data["role"]
     user_id = user_data["userId"]
 
-    base_filter: dict[str, Any] = {}
+    user_scope_filter: dict[str, Any] = {}
     if not _is_admin(role):
-        base_filter["toId"] = ObjectId(str(user_id))
+        user_scope_filter["toId"] = ObjectId(str(user_id))
 
-    # Optional filter by type or isRead
+    base_filter: dict[str, Any] = dict(user_scope_filter)
+
+    # Optional filter by type or isRead (strip handled keys so QueryBuilder.filter doesn't overwrite bool with str)
     if query.get("type"):
         base_filter["type"] = query["type"]
     if query.get("isRead") is not None:
         base_filter["isRead"] = str(query["isRead"]).lower() == "true"
 
+    qb_query = {k: v for k, v in query.items() if k not in ("isRead", "type")}
     model = AdminNotification if _is_admin(role) else Notification
 
     notification_query = (
-        QueryBuilder(model, base_filter, query)
+        QueryBuilder(model, base_filter, qb_query)
         .search(["title", "message"])
         .filter()
         .sort()
@@ -76,32 +82,44 @@ async def get_all_notifications(
         .fields()
     )
 
-    # Compute unread count in parallel using index
-    unread_filter = {**base_filter, "isRead": False}
-    notifications, meta, unread_count = await asyncio.gather(
+    # Compute unread count & distinct available types using indexes in parallel
+    col = model.get_pymongo_collection()
+    unread_filter = {**user_scope_filter, "isRead": False}
+    notifications, meta, unread_count, raw_types = await asyncio.gather(
         notification_query.execute(),
         notification_query.count_total(),
-        model.get_pymongo_collection().count_documents(unread_filter),
+        col.count_documents(unread_filter),
+        col.distinct("type", user_scope_filter),
     )
+    available_types = sorted({str(t).strip() for t in (raw_types or []) if t})
 
     return {
-        "meta": {**(meta or {}), "unreadCount": unread_count},
+        "meta": {
+            **(meta or {}),
+            "unreadCount": unread_count,
+            "availableTypes": available_types,
+        },
         "notifications": notifications or [],
     }
 
 
 async def get_unread_count(user_data: AuthUserPayload) -> dict[str, int]:
-    """Returns the unread notifications count for the active user badge."""
+    """Returns unread and total notification counts for the active user."""
     role = user_data["role"]
     if _is_admin(role):
-        count = await AdminNotification.get_pymongo_collection().count_documents(
-            {"isRead": False}
+        col = AdminNotification.get_pymongo_collection()
+        unread_count, total_count = await asyncio.gather(
+            col.count_documents({"isRead": False}),
+            col.count_documents({}),
         )
     else:
-        count = await Notification.get_pymongo_collection().count_documents(
-            {"toId": ObjectId(str(user_data["userId"])), "isRead": False}
+        col = Notification.get_pymongo_collection()
+        user_oid = ObjectId(str(user_data["userId"]))
+        unread_count, total_count = await asyncio.gather(
+            col.count_documents({"toId": user_oid, "isRead": False}),
+            col.count_documents({"toId": user_oid}),
         )
-    return {"unreadCount": count}
+    return {"unreadCount": unread_count, "totalCount": total_count}
 
 
 async def mark_as_read(
@@ -184,9 +202,12 @@ async def delete_notification(
     """Delete a specific notification belonging to the active user."""
     role = user_data["role"]
     validate_fields(payload, ["notificationId"])
+    raw_id = str(payload["notificationId"])
+    if not ObjectId.is_valid(raw_id):
+        raise ApiError(status.BAD_REQUEST, "Invalid notification ID")
 
     model = AdminNotification if _is_admin(role) else Notification
-    query: dict[str, Any] = {"_id": ObjectId(str(payload["notificationId"]))}
+    query: dict[str, Any] = {"_id": ObjectId(raw_id)}
     if not _is_admin(role):
         query["toId"] = ObjectId(str(user_data["userId"]))
 

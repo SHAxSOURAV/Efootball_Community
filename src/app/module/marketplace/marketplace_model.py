@@ -248,6 +248,7 @@ class MarketplaceOrder(TimestampedDocument):
     deliveryNote: str | None = None
     autoReleaseAt: datetime | None = None
     autoReleasePaused: bool = False
+    autoReleaseWarningSentAt: datetime | None = None
     disputedAt: datetime | None = None
     disputedByAuthId: PydanticObjectId | None = None
     disputeReason: str | None = None
@@ -272,6 +273,15 @@ class MarketplaceOrder(TimestampedDocument):
             ),
             pymongo.IndexModel(
                 [("status", pymongo.ASCENDING), ("autoReleaseAt", pymongo.ASCENDING)]
+            ),
+            pymongo.IndexModel(
+                [
+                    ("status", pymongo.ASCENDING),
+                    ("autoReleasePaused", pymongo.ASCENDING),
+                    ("autoReleaseWarningSentAt", pymongo.ASCENDING),
+                    ("autoReleaseAt", pymongo.ASCENDING),
+                ],
+                name="escrow_deadline_warning_idx",
             ),
             pymongo.IndexModel(
                 [("buyerAuthId", pymongo.ASCENDING), ("createdAt", pymongo.DESCENDING)]

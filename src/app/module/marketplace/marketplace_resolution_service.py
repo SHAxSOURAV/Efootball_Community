@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Any, Literal
 
 from bson import ObjectId
@@ -131,6 +132,33 @@ async def dispute_order(
             body=f"Dispute opened by {actor_name}: {reason.strip()}. Auto-release timer is paused pending admin review.",
         )
         await emit_order_update(thread, order_data)
+        counterparty_auth = (
+            str(updated["sellerAuthId"])
+            if str(actor_auth_oid) == str(updated["buyerAuthId"])
+            else str(updated["buyerAuthId"])
+        )
+        fire_and_forget(
+            notify_marketplace_users(
+                [counterparty_auth],
+                "Escrow Dispute Opened",
+                f"{actor_name} opened a dispute on '{thread['listingTitle']}'. Auto-release is paused for admin review.",
+                str(thread["_id"]),
+            )
+        )
+        fire_and_forget(
+            post_notification(
+                title="Marketplace Escrow Disputed",
+                message=f"{actor_name} disputed '{thread['listingTitle']}' ({reason.strip()[:120]})",
+                to_id=None,
+                notification_type=EnumNotificationType.MARKETPLACE,
+                data={
+                    "type": "marketplace_dispute",
+                    "orderId": str(order_oid),
+                    "threadId": str(thread["_id"]),
+                    "listingId": str(updated["listingId"]),
+                },
+            )
+        )
     return order_data
 
 
@@ -233,6 +261,54 @@ async def auto_release_overdue_orders() -> int:
         except Exception as exc:
             logger.error(f"Auto-release failed for order {order_oid}: {exc}")
     return released_count
+
+
+async def send_escrow_deadline_reminders() -> int:
+    """Notifies buyers ~2h before 10h auto-release triggers."""
+    now = utcnow()
+    warn_cutoff = now + timedelta(hours=2)
+    order_col = MarketplaceOrder.get_pymongo_collection()
+    candidates = (
+        await order_col.find(
+            {
+                "status": "DELIVERED_PENDING_CONFIRMATION",
+                "autoReleasePaused": {"$ne": True},
+                "autoReleaseWarningSentAt": None,
+                "autoReleaseAt": {"$gt": now, "$lte": warn_cutoff},
+            },
+            {"_id": 1},
+        )
+        .limit(100)
+        .to_list(length=100)
+    )
+    sent = 0
+    for row in candidates:
+        claimed = await order_col.find_one_and_update(
+            {
+                "_id": row["_id"],
+                "status": "DELIVERED_PENDING_CONFIRMATION",
+                "autoReleasePaused": {"$ne": True},
+                "autoReleaseWarningSentAt": None,
+            },
+            {"$set": {"autoReleaseWarningSentAt": now, "updatedAt": now}},
+            return_document=ReturnDocument.AFTER,
+        )
+        if not claimed:
+            continue
+        thread = await MarketplaceThread.get_pymongo_collection().find_one(
+            {"_id": claimed["threadId"]}, {"_id": 1, "listingTitle": 1}
+        )
+        title = (thread or {}).get("listingTitle") or "your trade"
+        fire_and_forget(
+            notify_marketplace_users(
+                [str(claimed["buyerAuthId"])],
+                "Confirm Delivery — Auto-Release Soon",
+                f"Less than 2 hours left to confirm '{title}' or open a dispute before {int(claimed['amountCoins'])} COIN releases to the seller.",
+                str(claimed["threadId"]),
+            )
+        )
+        sent += 1
+    return sent
 
 
 async def admin_resolve_order(

@@ -39,7 +39,7 @@ from src.util.enum import (
 from src.util.fire_and_forget import fire_and_forget
 from src.util.http_status import status
 from src.util.logger import error_logger
-from src.util.post_notification import post_notification
+from src.util.post_notification import post_notification, post_notification_batch
 from src.util.serialize import serialize
 
 WINNER_CLAIM_HOURS = 72
@@ -502,6 +502,7 @@ async def _execute_giveaway_draw(
                 "revokedAt": None,
                 "revokeReason": None,
                 "notifSentAt": None,
+                "claimReminderSentAt": None,
                 "emailStatus": "pending",
                 "emailError": None,
                 "chatId": None,
@@ -559,8 +560,72 @@ async def _execute_giveaway_draw(
     result = await run_in_transaction(_tx)
     if result is not None:
         fire_and_forget(dispatch_winner_notifications(giveaway_oid, actor_oid))
+        fire_and_forget(dispatch_participant_results_notifications(giveaway_oid))
         fire_and_forget(_emit_giveaway_updated(giveaway_oid, "drawn"))
     return result
+
+
+async def dispatch_participant_results_notifications(giveaway_oid: ObjectId) -> int:
+    """Notifies non-winning entrants that giveaway winners have been drawn."""
+    giveaway = await Giveaway.get_pymongo_collection().find_one(
+        {"_id": giveaway_oid}, {"title": 1}
+    )
+    if not giveaway:
+        return 0
+
+    winners = (
+        await GiveawayWinner.get_pymongo_collection()
+        .find({"giveawayId": giveaway_oid}, {"winnerAuthId": 1})
+        .to_list(length=200)
+    )
+    winner_auths = [w["winnerAuthId"] for w in winners if w.get("winnerAuthId")]
+    entry_query: dict[str, Any] = {
+        "giveawayId": giveaway_oid,
+        "isVoided": {"$ne": True},
+    }
+    if winner_auths:
+        entry_query["authId"] = {"$nin": winner_auths}
+
+    title = "Giveaway Results Announced"
+    message = (
+        f"Winners for '{giveaway.get('title', 'Giveaway')}' have been drawn. "
+        "Tap to view the results!"
+    )
+    data = {"type": "giveaway_ended", "giveawayId": str(giveaway_oid)}
+    cursor = (
+        GiveawayEntry.get_pymongo_collection()
+        .find(entry_query, {"userId": 1})
+        .batch_size(500)
+    )
+    seen_users: set[str] = set()
+    batch: list[str] = []
+    sent_total = 0
+
+    async for entry in cursor:
+        uid = str(entry.get("userId") or "")
+        if not uid or uid in seen_users:
+            continue
+        seen_users.add(uid)
+        batch.append(uid)
+        if len(batch) >= 500:
+            sent_total += await post_notification_batch(
+                recipient_user_ids=batch,
+                title=title,
+                message=message,
+                notification_type=EnumNotificationType.GIVEAWAY,
+                data=data,
+            )
+            batch = []
+
+    if batch:
+        sent_total += await post_notification_batch(
+            recipient_user_ids=batch,
+            title=title,
+            message=message,
+            notification_type=EnumNotificationType.GIVEAWAY,
+            data=data,
+        )
+    return sent_total
 
 
 async def draw_giveaway_winners(
@@ -728,6 +793,7 @@ async def revoke_and_redraw_winner(
                     "revokedAt": None,
                     "revokeReason": None,
                     "notifSentAt": None,
+                    "claimReminderSentAt": None,
                     "emailStatus": "pending",
                     "emailError": None,
                     "chatId": None,
@@ -783,11 +849,100 @@ async def revoke_and_redraw_winner(
     }
 
 
-async def expire_overdue_winner_claims() -> int:
-    """Marks un-claimed winners past their 72h deadline as forfeited."""
+async def send_winner_claim_reminders() -> int:
+    """Reminds unclaimed winners when <= 24h remains in their 72h claim window."""
     now = utcnow()
-    res = await GiveawayWinner.get_pymongo_collection().update_many(
-        {"status": "pending_claim", "claimDeadlineAt": {"$lte": now}},
-        {"$set": {"status": "forfeited", "updatedAt": now}},
+    warn_cutoff = now + timedelta(hours=24)
+    w_col = GiveawayWinner.get_pymongo_collection()
+    candidates = (
+        await w_col.find(
+            {
+                "status": "pending_claim",
+                "claimReminderSentAt": None,
+                "claimDeadlineAt": {"$gt": now, "$lte": warn_cutoff},
+            },
+            {"_id": 1},
+        )
+        .limit(100)
+        .to_list(length=100)
     )
-    return int(res.modified_count or 0)
+    if not candidates:
+        return 0
+
+    sent = 0
+    g_col = Giveaway.get_pymongo_collection()
+    title_cache: dict[str, str] = {}
+    for row in candidates:
+        claimed = await w_col.find_one_and_update(
+            {
+                "_id": row["_id"],
+                "status": "pending_claim",
+                "claimReminderSentAt": None,
+            },
+            {"$set": {"claimReminderSentAt": now, "updatedAt": now}},
+            return_document=ReturnDocument.AFTER,
+        )
+        if not claimed:
+            continue
+        gid_str = str(claimed["giveawayId"])
+        if gid_str not in title_cache:
+            g = await g_col.find_one({"_id": claimed["giveawayId"]}, {"title": 1})
+            title_cache[gid_str] = str((g or {}).get("title") or "Giveaway")
+        fire_and_forget(
+            post_notification(
+                title="24h Left to Claim Your Prize!",
+                message=f"Submit your eFootball ID before the deadline for '{title_cache[gid_str]}' or your prize will be forfeited.",
+                to_id=str(claimed["winnerUserId"]),
+                notification_type=EnumNotificationType.GIVEAWAY,
+                data={
+                    "type": "giveaway_claim_reminder",
+                    "giveawayId": gid_str,
+                    "winnerId": str(claimed["_id"]),
+                },
+            )
+        )
+        sent += 1
+    return sent
+
+
+async def expire_overdue_winner_claims() -> int:
+    """Marks un-claimed winners past their 72h deadline as forfeited and notifies them."""
+    now = utcnow()
+    w_col = GiveawayWinner.get_pymongo_collection()
+    overdue = (
+        await w_col.find(
+            {"status": "pending_claim", "claimDeadlineAt": {"$lte": now}},
+            {"_id": 1},
+        )
+        .limit(100)
+        .to_list(length=100)
+    )
+    if not overdue:
+        return 0
+
+    expired_count = 0
+    g_col = Giveaway.get_pymongo_collection()
+    title_cache: dict[str, str] = {}
+    for row in overdue:
+        forfeited = await w_col.find_one_and_update(
+            {"_id": row["_id"], "status": "pending_claim"},
+            {"$set": {"status": "forfeited", "updatedAt": now}},
+            return_document=ReturnDocument.AFTER,
+        )
+        if not forfeited:
+            continue
+        expired_count += 1
+        gid_str = str(forfeited["giveawayId"])
+        if gid_str not in title_cache:
+            g = await g_col.find_one({"_id": forfeited["giveawayId"]}, {"title": 1})
+            title_cache[gid_str] = str((g or {}).get("title") or "Giveaway")
+        fire_and_forget(
+            post_notification(
+                title="Giveaway Prize Forfeited",
+                message=f"The 72-hour claim window for '{title_cache[gid_str]}' expired before submission.",
+                to_id=str(forfeited["winnerUserId"]),
+                notification_type=EnumNotificationType.GIVEAWAY,
+                data={"type": "giveaway_forfeited", "giveawayId": gid_str},
+            )
+        )
+    return expired_count

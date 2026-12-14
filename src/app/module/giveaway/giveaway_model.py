@@ -196,6 +196,7 @@ class GiveawayWinner(TimestampedDocument):
     revokedAt: datetime | None = None
     revokeReason: str | None = None
     notifSentAt: datetime | None = None
+    claimReminderSentAt: datetime | None = None
     emailStatus: Literal["pending", "sent", "failed"] = "pending"
     emailError: str | None = None
     chatId: PydanticObjectId | None = None
@@ -217,5 +218,13 @@ class GiveawayWinner(TimestampedDocument):
             ),
             pymongo.IndexModel(
                 [("winnerAuthId", pymongo.ASCENDING), ("status", pymongo.ASCENDING)]
+            ),
+            pymongo.IndexModel(
+                [
+                    ("status", pymongo.ASCENDING),
+                    ("claimReminderSentAt", pymongo.ASCENDING),
+                    ("claimDeadlineAt", pymongo.ASCENDING),
+                ],
+                name="winner_claim_reminder_idx",
             ),
         ]
