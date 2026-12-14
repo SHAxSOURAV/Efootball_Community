@@ -95,7 +95,7 @@ export default function LoginPage() {
         <div className="mb-8">
           <Image
             src="/logo-landscape.png"
-            alt="Efootball Community"
+            alt="ECommunity"
             width={160}
             height={107}
             className="h-20 w-auto object-contain mb-5"
@@ -105,7 +105,7 @@ export default function LoginPage() {
             Admin Console
           </h1>
           <p className="text-sm text-ink-secondary mt-2">
-            Sign in with your Admin or Super Admin account to manage Efootball Community.
+            Sign in with your Admin or Super Admin account to manage ECommunity.
           </p>
         </div>
 

@@ -363,18 +363,56 @@ export const adminPostService = {
 };
 
 export const feedbackAdminService = {
-  getAll: async (page = 1, limit = 20) => {
+  getAll: async (
+    page = 1,
+    limit = 30,
+    filters?: {
+      visibility?: string;
+      category?: string;
+      status?: string;
+      sort?: "top" | "newest";
+      searchTerm?: string;
+    }
+  ) => {
     const res = await adminClient.get<
       ApiResponse<{ meta?: Record<string, number>; feedback?: FeedbackItem[] }>
-    >("/feedback/get-all-feedbacks", { params: { page, limit } });
+    >("/feedback/get-all-feedbacks", {
+      params: {
+        page,
+        limit,
+        ...(filters?.visibility && filters.visibility !== "all"
+          ? { visibility: filters.visibility }
+          : {}),
+        ...(filters?.category && filters.category !== "all"
+          ? { category: filters.category }
+          : {}),
+        ...(filters?.status && filters.status !== "all"
+          ? { status: filters.status }
+          : {}),
+        ...(filters?.sort ? { sort: filters.sort } : {}),
+        ...(filters?.searchTerm ? { searchTerm: filters.searchTerm } : {}),
+      },
+    });
     return res.data;
   },
 
-  reply: async (payload: { feedbackId: string; reply: string }) => {
+  reply: async (payload: {
+    feedbackId: string;
+    reply?: string;
+    status?: string;
+    visibility?: "public" | "private";
+  }) => {
     const res = await adminClient.patch<ApiResponse<FeedbackItem>>(
       "/feedback/update-feedback-with-reply",
       payload
     );
+    return res.data;
+  },
+
+  deleteOne: async (feedbackId: string) => {
+    const res = await adminClient.delete<
+      ApiResponse<{ acknowledged: boolean; deletedCount: number }>
+    >("/feedback/delete-feedback", { data: { feedbackId } });
     return res.data;
   },
 };

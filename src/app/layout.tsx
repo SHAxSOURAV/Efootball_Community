@@ -10,8 +10,8 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "Efootball Community • Admin Console",
-  description: "Minimalist operations console for Efootball Community platform",
+  title: "ECommunity • Admin Console",
+  description: "Minimalist operations console for ECommunity platform",
   icons: {
     icon: "/icon.png",
   },

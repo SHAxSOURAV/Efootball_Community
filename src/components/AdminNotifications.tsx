@@ -22,6 +22,18 @@ function resolveNotificationTarget(item: AdminNotificationRecord): string | null
   if (kind === "coin_topup" || kind === "coin_topup_duplicate_trx") {
     return "/coins";
   }
+  if (kind === "marketplace_dispute" || kind === "marketplace_escalation") {
+    return "/marketplace";
+  }
+  if (kind === "post_report_threshold") {
+    return "/posts";
+  }
+  if (kind === "referral_fraud" || kind === "giveaway_claim") {
+    return "/giveaways";
+  }
+  if (kind === "feedback") {
+    return "/feedback";
+  }
   if (item.link && item.link.startsWith("/")) {
     return item.link;
   }
@@ -94,6 +106,20 @@ export function AdminNotifications() {
       if (kind === "coin_topup" || kind === "coin_topup_duplicate_trx") {
         void queryClient.invalidateQueries({ queryKey: ["admin-coin-topups"] });
         void queryClient.invalidateQueries({ queryKey: ["admin-overview"] });
+      }
+      if (kind === "marketplace_dispute" || kind === "marketplace_escalation") {
+        void queryClient.invalidateQueries({ queryKey: ["admin-marketplace-threads"] });
+        void queryClient.invalidateQueries({ queryKey: ["admin-marketplace-disputes"] });
+      }
+      if (kind === "post_report_threshold") {
+        void queryClient.invalidateQueries({ queryKey: ["admin-posts"] });
+      }
+      if (kind === "referral_fraud" || kind === "giveaway_claim") {
+        void queryClient.invalidateQueries({ queryKey: ["admin-referrals"] });
+        void queryClient.invalidateQueries({ queryKey: ["admin-giveaways"] });
+      }
+      if (kind === "feedback") {
+        void queryClient.invalidateQueries({ queryKey: ["admin-feedbacks"] });
       }
     };
 

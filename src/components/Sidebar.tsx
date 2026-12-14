@@ -78,7 +78,7 @@ export function Sidebar({ mobileOpen = false, onCloseMobile }: SidebarProps) {
         <Link href="/" className="flex items-center gap-3" onClick={onCloseMobile}>
           <Image
             src="/logo-landscape.png"
-            alt="Efootball Community"
+            alt="ECommunity"
             width={150}
             height={100}
             className="h-10 w-auto object-contain"
@@ -138,7 +138,7 @@ export function Sidebar({ mobileOpen = false, onCloseMobile }: SidebarProps) {
           Sign Out
         </button>
         <div className="px-4 text-xs text-ink-muted">
-          Efootball Community • v1.0
+          ECommunity • v1.0.1 · Sadim Hasan
         </div>
       </div>
     </aside>

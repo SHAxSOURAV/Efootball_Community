@@ -178,14 +178,23 @@ export interface AuditLogEntry {
 export interface FeedbackItem {
   _id: string;
   user?: string;
+  authId?: string;
   name?: string;
+  authorName?: string;
   email?: string;
+  category?: string;
   subject?: string;
   feedback?: string;
   description?: string;
   message?: string;
+  followUpAnswers?: Array<{ question: string; answer: string }>;
+  visibility?: "public" | "private";
+  imageUrl?: string | null;
+  voteCount?: number;
   reply?: string;
-  status?: string;
+  status?: "PENDING" | "PLANNED" | "IN_PROGRESS" | "RESOLVED" | "CLOSED" | string;
+  appVersion?: string | null;
+  platform?: string | null;
   createdAt?: string;
   updatedAt?: string;
 }
