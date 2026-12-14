@@ -125,7 +125,7 @@ export default function BuySellMarketScreen() {
   const myListingsQ = useQuery({
     queryKey: ["my-marketplace-listings"],
     queryFn: async () => marketplaceService.getMyListings({ limit: 40 }),
-    enabled: viewMode === "my_listings",
+    staleTime: 15_000,
   });
 
   const threadsQ = useQuery({
@@ -149,6 +149,34 @@ export default function BuySellMarketScreen() {
       ? listingsQ.data?.data ?? []
       : myListingsQ.data?.data ?? [];
   const threads: MarketplaceThread[] = threadsQ.data?.data ?? [];
+  const hasMyListings = (myListingsQ.data?.data?.length ?? 0) > 0;
+  const hasTradeChats = threads.length > 0;
+
+  useEffect(() => {
+    if (
+      viewMode === "my_listings" &&
+      !myListingsQ.isLoading &&
+      !myListingsQ.isFetching &&
+      !hasMyListings
+    ) {
+      setViewMode("browse");
+    } else if (
+      viewMode === "chats" &&
+      !threadsQ.isLoading &&
+      !threadsQ.isFetching &&
+      !hasTradeChats
+    ) {
+      setViewMode("browse");
+    }
+  }, [
+    hasMyListings,
+    hasTradeChats,
+    myListingsQ.isFetching,
+    myListingsQ.isLoading,
+    threadsQ.isFetching,
+    threadsQ.isLoading,
+    viewMode,
+  ]);
   const unreadTradeCount = threads.reduce((acc, t) => {
     if (!myAuthId) return acc;
     return acc + (myAuthId === t.sellerAuthId ? t.unreadBySeller : t.unreadByBuyer);
@@ -300,60 +328,64 @@ export default function BuySellMarketScreen() {
               />
             </GuardedPressable>
 
-            <GuardedPressable
-              activeOpacity={0.8}
-              holdLabel="My IDs"
-              onHoldStart={showHoldTooltip}
-              onHoldEnd={hideHoldTooltip}
-              onPress={() => {
-                hapticSelection();
-                setViewMode("my_listings");
-              }}
-              style={[
-                styles.actionCircleBtn,
-                viewMode === "my_listings" && styles.actionCircleBtnActive,
-              ]}
-              accessibilityLabel="My IDs"
-            >
-              <IdCard
-                size={17}
-                color={
-                  viewMode === "my_listings"
-                    ? COLORS.brandPrimary
-                    : COLORS.textPrimary
-                }
-                strokeWidth={2}
-              />
-            </GuardedPressable>
+            {hasMyListings || viewMode === "my_listings" ? (
+              <GuardedPressable
+                activeOpacity={0.8}
+                holdLabel="My IDs"
+                onHoldStart={showHoldTooltip}
+                onHoldEnd={hideHoldTooltip}
+                onPress={() => {
+                  hapticSelection();
+                  setViewMode("my_listings");
+                }}
+                style={[
+                  styles.actionCircleBtn,
+                  viewMode === "my_listings" && styles.actionCircleBtnActive,
+                ]}
+                accessibilityLabel="My IDs"
+              >
+                <IdCard
+                  size={17}
+                  color={
+                    viewMode === "my_listings"
+                      ? COLORS.brandPrimary
+                      : COLORS.textPrimary
+                  }
+                  strokeWidth={2}
+                />
+              </GuardedPressable>
+            ) : null}
 
-            <GuardedPressable
-              activeOpacity={0.8}
-              holdLabel="Trade Chats"
-              onHoldStart={showHoldTooltip}
-              onHoldEnd={hideHoldTooltip}
-              onPress={() => {
-                hapticSelection();
-                setViewMode("chats");
-              }}
-              style={[
-                styles.actionCircleBtn,
-                viewMode === "chats" && styles.actionCircleBtnActive,
-              ]}
-              accessibilityLabel="Trade Chats"
-            >
-              <Handshake
-                size={17}
-                color={viewMode === "chats" ? COLORS.brandPrimary : COLORS.textPrimary}
-                strokeWidth={2}
-              />
-              {unreadTradeCount > 0 ? (
-                <View style={styles.iconUnreadBadge}>
-                  <Text style={styles.iconUnreadText}>
-                    {unreadTradeCount > 99 ? "99+" : unreadTradeCount}
-                  </Text>
-                </View>
-              ) : null}
-            </GuardedPressable>
+            {hasTradeChats || viewMode === "chats" ? (
+              <GuardedPressable
+                activeOpacity={0.8}
+                holdLabel="Trade Chats"
+                onHoldStart={showHoldTooltip}
+                onHoldEnd={hideHoldTooltip}
+                onPress={() => {
+                  hapticSelection();
+                  setViewMode("chats");
+                }}
+                style={[
+                  styles.actionCircleBtn,
+                  viewMode === "chats" && styles.actionCircleBtnActive,
+                ]}
+                accessibilityLabel="Trade Chats"
+              >
+                <Handshake
+                  size={17}
+                  color={viewMode === "chats" ? COLORS.brandPrimary : COLORS.textPrimary}
+                  strokeWidth={2}
+                />
+                {unreadTradeCount > 0 ? (
+                  <View style={styles.iconUnreadBadge}>
+                    <Text style={styles.iconUnreadText}>
+                      {unreadTradeCount > 99 ? "99+" : unreadTradeCount}
+                    </Text>
+                  </View>
+                ) : null}
+              </GuardedPressable>
+            ) : null}
 
             <GuardedPressable
               activeOpacity={0.8}

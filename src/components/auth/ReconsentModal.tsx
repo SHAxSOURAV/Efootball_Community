@@ -66,7 +66,7 @@ export function ReconsentModal() {
           </View>
           <Text style={styles.title}>Updated Legal Policies</Text>
           <Text style={styles.subtitle}>
-            We updated our Terms &amp; Conditions and Privacy Policy. Please review and accept the latest versions to continue using Efootball Community.
+            We updated our Terms &amp; Conditions and Privacy Policy. Please review and accept the latest versions to continue using ECommunity.
           </Text>
 
           <View style={styles.linksRow}>

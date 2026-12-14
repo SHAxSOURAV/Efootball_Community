@@ -405,6 +405,27 @@ export interface CoinLedgerItem {
   createdAt: string;
 }
 
+export interface SparksEarningMethod {
+  id:
+    | "daily_bonus"
+    | "referral"
+    | "promo_post"
+    | "promo_comment"
+    | "promo_comment_received"
+    | "promo_like_received"
+    | string;
+  title: string;
+  badge: string;
+  description: string;
+  route: string;
+  actionLabel: string;
+}
+
+export interface SparksEarningGuide {
+  dailyPromoCapSparks: number;
+  methods: SparksEarningMethod[];
+}
+
 export interface MyWalletPayload {
   wallet: WalletData;
   config: WalletConfig;
@@ -412,6 +433,7 @@ export interface MyWalletPayload {
   topupRequests: TopUpRequestItem[];
   withdrawRequests?: WithdrawRequestItem[];
   ledger: CoinLedgerItem[];
+  sparksEarningGuide?: SparksEarningGuide;
 }
 
 export interface SubmitTopUpPayload {
@@ -598,4 +620,108 @@ export interface AppVersionCheckData {
   hasUpdate: boolean;
   forceUpdate: boolean;
   latest: AppReleaseInfo | null;
+}
+
+export interface NotificationItem {
+  _id: string;
+  toId?: string | null;
+  senderId?: string | null;
+  title: string;
+  message: string;
+  type: string;
+  data?: Record<string, unknown>;
+  link?: string | null;
+  image?: string | null;
+  isRead: boolean;
+  readAt?: string | null;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface NotificationListMeta {
+  page: number;
+  limit: number;
+  total: number;
+  totalPage: number;
+  unreadCount?: number;
+  availableTypes?: string[];
+}
+
+export type FeedbackCategoryId =
+  | "feature_request"
+  | "bug_report"
+  | "account_issue"
+  | "payment_wallet"
+  | "marketplace_trade"
+  | "other";
+
+export type FeedbackVisibility = "public" | "private";
+export type FeedbackStatus =
+  | "PENDING"
+  | "PLANNED"
+  | "IN_PROGRESS"
+  | "RESOLVED"
+  | "CLOSED";
+
+export interface FeedbackFollowUpQuestion {
+  id: string;
+  prompt: string;
+  options: string[];
+}
+
+export interface FeedbackFlowCategory {
+  id: FeedbackCategoryId;
+  label: string;
+  subtitle: string;
+  defaultVisibility: FeedbackVisibility;
+  questions: FeedbackFollowUpQuestion[];
+}
+
+export interface FeedbackFollowUpAnswer {
+  question: string;
+  answer: string;
+}
+
+export interface FeedbackItem {
+  _id: string;
+  name?: string;
+  authorName?: string;
+  authorAvatar?: string | null;
+  email?: string;
+  category: FeedbackCategoryId;
+  subject: string;
+  feedback: string;
+  followUpAnswers?: FeedbackFollowUpAnswer[];
+  visibility: FeedbackVisibility;
+  imageUrl?: string | null;
+  voteCount: number;
+  hasVoted?: boolean;
+  isMine?: boolean;
+  status: FeedbackStatus;
+  reply?: string | null;
+  repliedAt?: string | null;
+  appVersion?: string | null;
+  platform?: string | null;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface FeedbackPaginationMeta {
+  page: number;
+  limit: number;
+  total: number;
+  totalPage: number;
+  publicTotal?: number;
+  availableCategories?: FeedbackCategoryId[];
+}
+
+export interface CreateFeedbackPayload {
+  category: FeedbackCategoryId;
+  visibility: FeedbackVisibility;
+  subject: string;
+  feedback: string;
+  followUpAnswers: FeedbackFollowUpAnswer[];
+  imageUrl?: string | null;
+  appVersion?: string;
+  platform?: string;
 }

@@ -1,4 +1,4 @@
-import { ReactNode, useState } from "react";
+import { ComponentRef, forwardRef, ReactNode, useState } from "react";
 import {
   StyleSheet,
   Text,
@@ -18,14 +18,19 @@ interface AuthInputProps extends TextInputProps {
   rightAccessory?: ReactNode;
 }
 
-export function AuthInput({
-  label,
-  error,
-  isPassword = false,
-  rightAccessory,
-  style,
-  ...rest
-}: AuthInputProps) {
+export const AuthInput = forwardRef<ComponentRef<typeof TextInput>, AuthInputProps>(function AuthInput(
+  {
+    label,
+    error,
+    isPassword = false,
+    rightAccessory,
+    style,
+    onFocus,
+    onBlur,
+    ...rest
+  },
+  ref
+) {
   const [focused, setFocused] = useState(false);
   const [hidden, setHidden] = useState(isPassword);
 
@@ -40,18 +45,19 @@ export function AuthInput({
         ]}
       >
         <TextInput
+          ref={ref}
           placeholderTextColor={COLORS.textSecondary}
+          {...rest}
           secureTextEntry={hidden}
           onFocus={(e) => {
             setFocused(true);
-            rest.onFocus?.(e);
+            onFocus?.(e);
           }}
           onBlur={(e) => {
             setFocused(false);
-            rest.onBlur?.(e);
+            onBlur?.(e);
           }}
           style={[styles.input, style]}
-          {...rest}
         />
         {isPassword ? (
           <TouchableOpacity
@@ -76,7 +82,7 @@ export function AuthInput({
       {error ? <Text style={styles.errorText}>{error}</Text> : null}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   wrapper: {

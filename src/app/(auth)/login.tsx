@@ -1,10 +1,12 @@
-import { useState } from "react";
+import { ComponentRef, useEffect, useRef, useState } from "react";
 import {
   Image,
+  Keyboard,
   KeyboardAvoidingView,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
@@ -32,6 +34,30 @@ export default function LoginScreen() {
   const [formError, setFormError] = useState<string | null>(null);
   const [unactivatedEmail, setUnactivatedEmail] = useState<string | null>(null);
   const [viewerDoc, setViewerDoc] = useState<LegalDocType | null>(null);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
+
+  const scrollCtaIntoView = () => {
+    setTimeout(() => {
+      scrollRef.current?.scrollToEnd({ animated: true });
+    }, 90);
+  };
+
+  useEffect(() => {
+    const showSub = Keyboard.addListener("keyboardDidShow", () => {
+      setKeyboardOpen(true);
+      scrollCtaIntoView();
+    });
+    const hideSub = Keyboard.addListener("keyboardDidHide", () => {
+      setKeyboardOpen(false);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   const loginMutation = useMutation({
     mutationFn: authService.signIn,
@@ -104,7 +130,11 @@ export default function LoginScreen() {
     <SafeAreaView style={styles.safe}>
       <KeyboardAvoidingView style={styles.flex} behavior="padding">
         <ScrollView
-          contentContainerStyle={styles.scroll}
+          ref={scrollRef}
+          contentContainerStyle={[
+            styles.scroll,
+            keyboardOpen && styles.scrollKeyboardOpen,
+          ]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
@@ -114,11 +144,11 @@ export default function LoginScreen() {
               style={styles.logoImage}
               resizeMode="contain"
               accessible
-              accessibilityLabel="Efootball Community"
+              accessibilityLabel="ECommunity"
             />
             <Text style={styles.title}>Welcome back</Text>
             <Text style={styles.subtitle}>
-              Sign in to your Efootball Community account
+              Sign in to your ECommunity account
             </Text>
           </View>
 
@@ -137,14 +167,20 @@ export default function LoginScreen() {
               autoCorrect={false}
               keyboardType="email-address"
               textContentType="emailAddress"
+              returnKeyType="next"
+              onSubmitEditing={() => passwordRef.current?.focus()}
             />
             <AuthInput
+              ref={passwordRef}
               label="Password"
               placeholder="Enter your password"
               value={password}
               onChangeText={setPassword}
               isPassword
               textContentType="password"
+              returnKeyType="go"
+              onFocus={scrollCtaIntoView}
+              onSubmitEditing={handleLogin}
             />
 
             <TouchableOpacity
@@ -190,7 +226,7 @@ export default function LoginScreen() {
             ) : null}
           </View>
 
-          <View style={styles.footer}>
+          <View style={[styles.footer, keyboardOpen && styles.footerKeyboardOpen]}>
             <TouchableOpacity
               onPress={() => router.push("/(auth)/register")}
               hitSlop={10}
@@ -244,17 +280,22 @@ const styles = StyleSheet.create({
   scroll: {
     flexGrow: 1,
     paddingHorizontal: SPACING.xl,
-    paddingTop: SPACING.xxl,
+    paddingTop: SPACING.lg,
     paddingBottom: SPACING.xl,
     justifyContent: "space-between",
   },
+  scrollKeyboardOpen: {
+    justifyContent: "flex-start",
+    paddingTop: SPACING.sm,
+    paddingBottom: SPACING.xxl,
+  },
   topBlock: {
-    marginBottom: SPACING.xl,
+    marginBottom: SPACING.lg,
   },
   logoImage: {
-    width: 144,
-    height: 96,
-    marginBottom: SPACING.md,
+    width: 124,
+    height: 76,
+    marginBottom: SPACING.sm,
     alignSelf: "flex-start",
   },
   title: {
@@ -268,9 +309,7 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: COLORS.textSecondary,
   },
-  form: {
-    flex: 1,
-  },
+  form: {},
   forgotBtn: {
     alignSelf: "flex-end",
     marginTop: -4,
@@ -308,6 +347,10 @@ const styles = StyleSheet.create({
     marginTop: SPACING.xl,
     alignItems: "center",
     gap: 14,
+  },
+  footerKeyboardOpen: {
+    marginTop: SPACING.md,
+    gap: 10,
   },
   switchRow: {
     paddingVertical: 6,

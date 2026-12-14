@@ -67,7 +67,7 @@ export function LegalViewerModal({
 }: LegalViewerModalProps) {
   const effectiveLabel = document?.effective_date
     ? document.effective_date.slice(0, 10)
-    : "2026-12-07";
+    : "2026-12-14";
 
   return (
     <DismissableModal visible={visible} onClose={onClose}>

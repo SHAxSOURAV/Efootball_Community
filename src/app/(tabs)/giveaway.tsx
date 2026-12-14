@@ -20,11 +20,15 @@ import {
 import {
   Check,
   ChevronRight,
+  Clock,
   Copy,
+  Flame,
   Gift,
   MessageCircle,
   Share2,
+  Trophy,
 } from "lucide-react-native";
+import { GuardedPressable } from "@/components/common/GuardedPressable";
 import { GiveawayEntrySheet } from "@/components/giveaway/GiveawayEntrySheet";
 import { PlayerPreviewModal } from "@/components/post/PlayerPreviewModal";
 import { FullScreenImageModal } from "@/components/profile/FullScreenImageModal";
@@ -96,9 +100,35 @@ export default function GiveawayScreen() {
   const [banner, setBanner] = useState<{ text: string; rewardSparks?: number } | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [justEndedIds, setJustEndedIds] = useState<string[]>([]);
+  const [holdTooltip, setHoldTooltip] = useState<string | null>(null);
+  const tooltipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const autoDrawAttemptsRef = useRef<Record<string, { lastAt: number; attempts: number }>>({});
   const prevStatusMapRef = useRef<Record<string, string>>({});
   const openWallet = useWalletModalStore((s) => s.openWallet);
+
+  const showHoldTooltip = (label: string) => {
+    if (tooltipTimerRef.current) {
+      clearTimeout(tooltipTimerRef.current);
+      tooltipTimerRef.current = null;
+    }
+    setHoldTooltip(label);
+  };
+
+  const hideHoldTooltip = () => {
+    if (tooltipTimerRef.current) {
+      clearTimeout(tooltipTimerRef.current);
+    }
+    tooltipTimerRef.current = setTimeout(() => {
+      setHoldTooltip(null);
+      tooltipTimerRef.current = null;
+    }, 1000);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (tooltipTimerRef.current) clearTimeout(tooltipTimerRef.current);
+    };
+  }, []);
 
   const profileQ = useQuery({
     queryKey: ["user-profile"],
@@ -263,7 +293,7 @@ export default function GiveawayScreen() {
     if (!referral?.referralCode) return;
     hapticLight();
     await Share.share({
-      message: `Join Efootball Community with my invite code ${referral.referralCode} and earn bonus ${sparksName}.`,
+      message: `Join ECommunity with my invite code ${referral.referralCode} and earn bonus ${sparksName}.`,
     });
   };
 
@@ -494,37 +524,50 @@ export default function GiveawayScreen() {
         </View>
 
         {/* Giveaways Section */}
-        <View style={styles.sectionHeaderRow}>
-          <Text style={styles.sectionHeader}>Giveaways</Text>
-          <View style={styles.tabRow}>
-            {(
-              [
-                { id: "active", label: "Active" },
-                { id: "scheduled", label: "Soon" },
-                { id: "winners", label: "Results" },
-              ] as const
-            ).map((t) => (
-              <TouchableOpacity
-                key={t.id}
-                onPress={() => {
-                  hapticSelection();
-                  setFilterTab(t.id);
-                }}
-                style={[
-                  styles.filterPill,
-                  filterTab === t.id && styles.filterPillActive,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.filterText,
-                    filterTab === t.id && styles.filterTextActive,
-                  ]}
-                >
-                  {t.label}
-                </Text>
-              </TouchableOpacity>
-            ))}
+        <View style={styles.sectionHeaderWrap}>
+          {holdTooltip ? (
+            <View pointerEvents="none" style={styles.holdTooltipWrap}>
+              <View style={styles.holdTooltipPill}>
+                <Text style={styles.holdTooltipText}>{holdTooltip}</Text>
+              </View>
+            </View>
+          ) : null}
+          <View style={styles.sectionHeaderRow}>
+            <Text style={styles.sectionHeader}>Giveaways</Text>
+            <View style={styles.tabRow}>
+              {(
+                [
+                  { id: "active", label: "Active", Icon: Flame },
+                  { id: "scheduled", label: "Soon", Icon: Clock },
+                  { id: "winners", label: "Results", Icon: Trophy },
+                ] as const
+              ).map(({ id, label, Icon }) => {
+                const active = filterTab === id;
+                return (
+                  <GuardedPressable
+                    key={id}
+                    holdLabel={label}
+                    onHoldStart={showHoldTooltip}
+                    onHoldEnd={hideHoldTooltip}
+                    onPress={() => {
+                      hapticSelection();
+                      setFilterTab(id);
+                    }}
+                    style={[
+                      styles.filterIconBtn,
+                      active && styles.filterIconBtnActive,
+                    ]}
+                    accessibilityLabel={label}
+                  >
+                    <Icon
+                      size={17}
+                      color={active ? COLORS.brandPrimary : COLORS.textPrimary}
+                      strokeWidth={2}
+                    />
+                  </GuardedPressable>
+                );
+              })}
+            </View>
           </View>
         </View>
 
@@ -1082,11 +1125,33 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
     fontVariant: ["tabular-nums"],
   },
+  sectionHeaderWrap: {
+    position: "relative",
+    marginTop: 4,
+  },
+  holdTooltipWrap: {
+    position: "absolute",
+    top: -32,
+    left: 0,
+    right: 0,
+    alignItems: "center",
+    zIndex: 20,
+  },
+  holdTooltipPill: {
+    backgroundColor: COLORS.textPrimary,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: RADII.pill,
+  },
+  holdTooltipText: {
+    color: COLORS.white,
+    fontSize: 11,
+    fontWeight: "600",
+  },
   sectionHeaderRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginTop: 4,
   },
   sectionHeader: {
     fontSize: 18,
@@ -1095,24 +1160,18 @@ const styles = StyleSheet.create({
   },
   tabRow: {
     flexDirection: "row",
-    gap: 6,
+    gap: 8,
   },
-  filterPill: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+  filterIconBtn: {
+    width: 34,
+    height: 34,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.bgSurface,
+    alignItems: "center",
+    justifyContent: "center",
   },
-  filterPillActive: {
+  filterIconBtnActive: {
     backgroundColor: COLORS.brandTint,
-  },
-  filterText: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: COLORS.textSecondary,
-  },
-  filterTextActive: {
-    color: COLORS.brandPrimary,
   },
   emptyCard: {
     backgroundColor: COLORS.bgSurface,

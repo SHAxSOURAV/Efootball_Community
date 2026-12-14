@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { ComponentRef, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -39,7 +39,7 @@ import { COLORS, RADII, SPACING } from "@/theme/tokens";
 import { ApiErrorPayload, MarketplaceMessage } from "@/types";
 import { formatMessageTime } from "@/utils/dateTime";
 import { getDeviceFingerprint } from "@/utils/deviceId";
-import { hapticError, hapticLight, hapticSuccess } from "@/utils/haptics";
+import { hapticError, hapticLight, hapticSelection, hapticSuccess } from "@/utils/haptics";
 
 function formatCountdown(iso?: string | null, nowMs = Date.now()): string {
   if (!iso) return "";
@@ -57,6 +57,7 @@ export default function MarketplaceChatScreen() {
   const { id: threadId } = useLocalSearchParams<{ id: string }>();
 
   const [text, setText] = useState("");
+  const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const [photos, setPhotos] = useState<string[]>([]);
   const [uploading, setUploading] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
@@ -97,6 +98,19 @@ export default function MarketplaceChatScreen() {
   const isSeller = Boolean(thread && myAuthId === thread.sellerAuthId);
   const peer = isSeller ? thread?.buyer : thread?.seller;
   const peerAuthId = peer?.authId ?? "";
+
+  const showAdminMention = useMemo(() => {
+    const match = /(?:^|\s)@([a-zA-Z]*)$/.exec(text);
+    if (!match) return false;
+    const query = match[1].toLowerCase();
+    return query !== "admin" && "admin".startsWith(query);
+  }, [text]);
+
+  const handleSelectAdminMention = () => {
+    hapticSelection();
+    setText((prev) => prev.replace(/(^|\s)@[a-zA-Z]*$/, "$1@admin "));
+    inputRef.current?.focus();
+  };
 
   const reviewsQ = useQuery({
     queryKey: ["marketplace-reviews", peerAuthId],
@@ -508,6 +522,28 @@ export default function MarketplaceChatScreen() {
           </View>
         ) : null}
 
+        {showAdminMention ? (
+          <View style={styles.mentionBoxWrap}>
+            <TouchableOpacity
+              activeOpacity={0.82}
+              onPress={handleSelectAdminMention}
+              style={styles.mentionItem}
+              accessibilityLabel="Mention admin"
+            >
+              <View style={styles.mentionIconWrap}>
+                <ShieldAlert size={15} color={COLORS.brandPrimary} strokeWidth={2.2} />
+              </View>
+              <View style={styles.mentionTextWrap}>
+                <Text style={styles.mentionHandle}>@admin</Text>
+                <Text style={styles.mentionSub} numberOfLines={1}>
+                  Invite admin to review this trade
+                </Text>
+              </View>
+              <Text style={styles.mentionAction}>Select</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
+
         <View style={styles.composer}>
           <TouchableOpacity
             onPress={handlePickPhoto}
@@ -521,6 +557,7 @@ export default function MarketplaceChatScreen() {
             )}
           </TouchableOpacity>
           <TextInput
+            ref={inputRef}
             style={styles.input}
             placeholder="Message (type @admin to invite admin)"
             placeholderTextColor={COLORS.textMutedSpec}
@@ -759,6 +796,49 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.textPrimary,
     alignItems: "center",
     justifyContent: "center",
+  },
+  mentionBoxWrap: {
+    paddingHorizontal: SPACING.base,
+    paddingTop: 6,
+    paddingBottom: 2,
+    backgroundColor: COLORS.bgPrimary,
+  },
+  mentionItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.bgSurface,
+    borderWidth: 1,
+    borderColor: "rgba(211, 47, 63, 0.25)",
+  },
+  mentionIconWrap: {
+    width: 28,
+    height: 28,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.brandTint,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  mentionTextWrap: {
+    flex: 1,
+    minWidth: 0,
+  },
+  mentionHandle: {
+    fontSize: 13.5,
+    fontWeight: "700",
+    color: COLORS.textPrimary,
+  },
+  mentionSub: {
+    fontSize: 11.5,
+    color: COLORS.textSecondary,
+  },
+  mentionAction: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: COLORS.brandPrimary,
   },
   composer: {
     flexDirection: "row",

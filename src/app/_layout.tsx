@@ -397,7 +397,17 @@ function ChatSocketSync() {
       if (!title || !message) return;
 
       const notifType = String(payload?.type || payload?.data?.type || "system");
-      if (notifType === "wallet" || notifType === "coin_topup") {
+      void queryClient.invalidateQueries({ queryKey: ["my-notifications"] });
+      void queryClient.invalidateQueries({ queryKey: ["my-notifications-unread"] });
+      if (
+        notifType === "wallet" ||
+        notifType === "coin_topup" ||
+        notifType === "coin_withdraw" ||
+        notifType === "referral_reward" ||
+        notifType === "daily_bonus" ||
+        notifType === "payment" ||
+        notifType === "reward"
+      ) {
         void queryClient.invalidateQueries({ queryKey: ["my-wallet"] });
       }
       if (notifType === "announcement") {
@@ -410,6 +420,17 @@ function ChatSocketSync() {
         notifType === "chat" &&
         chatId &&
         pathnameRef.current === `/chat/${chatId}`
+      ) {
+        return;
+      }
+      const threadId = payload?.data?.threadId ? String(payload.data.threadId) : "";
+      if (
+        (notifType === "marketplace_chat" ||
+          notifType === "marketplace_escalation" ||
+          notifType === "marketplace_dispute" ||
+          notifType === "marketplace") &&
+        threadId &&
+        pathnameRef.current === `/marketplace/chat/${threadId}`
       ) {
         return;
       }
@@ -535,6 +556,8 @@ export default function RootLayout() {
           <Stack.Screen name="chat" options={{ headerShown: false }} />
           <Stack.Screen name="marketplace" options={{ headerShown: false }} />
           <Stack.Screen name="announcements" options={{ headerShown: false }} />
+          <Stack.Screen name="notifications" options={{ headerShown: false }} />
+          <Stack.Screen name="feedback" options={{ headerShown: false }} />
         </Stack>
         <ReconsentModal />
         <BlockingAnnouncementModal />

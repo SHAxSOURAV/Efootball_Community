@@ -60,7 +60,7 @@ export function getInstalledAppVersion(): InstalledAppInfo {
   const versionName =
     Application.nativeApplicationVersion ||
     Constants.expoConfig?.version ||
-    "1.0.0";
+    "1.0.1";
   const nativeCode = Number(Application.nativeBuildVersion);
   const configCode = Number(Constants.expoConfig?.android?.versionCode);
   const versionCode =

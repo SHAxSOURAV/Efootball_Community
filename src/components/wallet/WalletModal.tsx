@@ -10,6 +10,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import { useRouter } from "expo-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -17,12 +18,16 @@ import {
   ArrowUpRight,
   CalendarClock,
   Check,
+  ChevronRight,
   Copy,
+  Info,
   ShieldAlert,
+  ShieldCheck,
   X,
 } from "lucide-react-native";
 import { SwipeableBottomSheet } from "@/components/common/SwipeableBottomSheet";
 import { CoinLogo } from "@/components/wallet/CoinLogo";
+import { SparksEarnGuidePanel } from "@/components/wallet/SparksEarnGuidePanel";
 import { SparksLogo } from "@/components/wallet/SparksLogo";
 import { walletService } from "@/services/walletService";
 import { WalletModalTab } from "@/store/walletModalStore";
@@ -80,14 +85,27 @@ export function WalletModal({
   onRefresh,
   onClose,
 }: WalletModalProps) {
+  const router = useRouter();
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<WalletTab>(initialTab);
+  const [showSparksGuide, setShowSparksGuide] = useState(false);
+
+  const sparksGuide = data?.sparksEarningGuide;
+  const sparksMethods = sparksGuide?.methods ?? [];
+  const dailyPromoCap = sparksGuide?.dailyPromoCapSparks ?? 0;
 
   useEffect(() => {
     if (visible) {
       setActiveTab(initialTab);
+      setShowSparksGuide(false);
     }
   }, [visible, initialTab, openNonce]);
+
+  useEffect(() => {
+    if (sparksMethods.length === 0 && showSparksGuide) {
+      setShowSparksGuide(false);
+    }
+  }, [sparksMethods.length, showSparksGuide]);
   const [copiedBkash, setCopiedBkash] = useState(false);
 
   const [senderNumber, setSenderNumber] = useState("");
@@ -311,10 +329,33 @@ export function WalletModal({
               <CoinLogo size={14} badge badgeSize={26} />
               <Text style={styles.balanceLine}>{coinBalance.toLocaleString()}</Text>
             </View>
-            <View style={styles.balanceBadge}>
-              <SparksLogo size={14} badge badgeSize={26} badgeColor={COLORS.bgPrimary} />
-              <Text style={styles.balanceLine}>{sparksBalance.toLocaleString()}</Text>
-            </View>
+            {sparksMethods.length > 0 ? (
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={() => {
+                  hapticLight();
+                  setShowSparksGuide((prev) => !prev);
+                }}
+                style={[
+                  styles.balanceBadge,
+                  showSparksGuide && styles.balanceBadgeActive,
+                ]}
+                accessibilityLabel="How to earn free Sparks"
+              >
+                <SparksLogo size={14} badge badgeSize={26} badgeColor={COLORS.bgPrimary} />
+                <Text style={styles.balanceLine}>{sparksBalance.toLocaleString()}</Text>
+                <Info
+                  size={13}
+                  color={showSparksGuide ? COLORS.brandPrimary : COLORS.textSecondary}
+                  strokeWidth={2.2}
+                />
+              </TouchableOpacity>
+            ) : (
+              <View style={styles.balanceBadge}>
+                <SparksLogo size={14} badge badgeSize={26} badgeColor={COLORS.bgPrimary} />
+                <Text style={styles.balanceLine}>{sparksBalance.toLocaleString()}</Text>
+              </View>
+            )}
             {isFrozen ? (
               <Text style={styles.frozenTag}>Frozen</Text>
             ) : null}
@@ -341,13 +382,14 @@ export function WalletModal({
             { key: "terms", label: "Terms" },
           ] as const
         ).map((t) => {
-          const active = activeTab === t.key;
+          const active = !showSparksGuide && activeTab === t.key;
           return (
             <TouchableOpacity
               key={t.key}
               activeOpacity={0.8}
               onPress={() => {
                 hapticSelection();
+                setShowSparksGuide(false);
                 setActiveTab(t.key);
               }}
               style={[styles.tabPill, active && styles.tabPillActive]}
@@ -392,7 +434,20 @@ export function WalletModal({
           </View>
         ) : null}
 
-        {activeTab === "history" ? (
+        {showSparksGuide ? (
+          <SparksEarnGuidePanel
+            guide={sparksGuide}
+            sparksPerCoin={sparksPerCoin}
+            onBack={() => setShowSparksGuide(false)}
+            onNavigate={(route) => {
+              setShowSparksGuide(false);
+              onClose();
+              router.push(route as never);
+            }}
+          />
+        ) : (
+          <>
+            {activeTab === "history" ? (
           <View style={styles.sectionStack}>
             {formSuccess ? (
               <View style={styles.infoBanner}>
@@ -759,40 +814,87 @@ export function WalletModal({
           </View>
         ) : null}
 
-        {activeTab === "terms" ? (
-          <View style={styles.sectionStack}>
-            <View style={styles.termsCard}>
-              <View style={styles.termsTitleRow}>
-                <CoinLogo size={15} />
-                <Text style={styles.termsTitle}>Rules</Text>
-              </View>
-              <Text style={styles.termsBody}>
-                • Top-ups credit COIN ({bdtPerCoin} BDT = 1 COIN). Only COIN is withdrawable (min {minWithdrawBdt} BDT, {withdrawFeePercent}% fee).
-              </Text>
-              <Text style={styles.termsBody}>
-                • Free rewards (Daily Bonus, Referrals) credit Sparks. 1 COIN = {sparksPerCoin} Sparks value; no conversion.
-              </Text>
-              <Text style={styles.termsBody}>
-                • Sparks cannot be topped up or withdrawn. COIN works everywhere.
-              </Text>
-              <Text style={styles.termsBody}>
-                • Unreviewed top-ups expire after {data?.config?.pendingExpiryHours || 72}h. Fake TrxIDs result in bans.
-              </Text>
-            </View>
+            {activeTab === "terms" ? (
+              <View style={styles.sectionStack}>
+                <View style={styles.termsCard}>
+                  <View style={styles.termsTitleRow}>
+                    <CoinLogo size={15} />
+                    <Text style={styles.termsTitle}>COIN &amp; bKash Rules</Text>
+                  </View>
+                  <Text style={styles.termsBody}>
+                    • 1 COIN = {bdtPerCoin} BDT. Top-ups credit COIN via verified bKash TrxID. Unreviewed requests expire after {data?.config?.pendingExpiryHours || 72}h.
+                  </Text>
+                  <Text style={styles.termsBody}>
+                    • Only COIN is withdrawable ({minWithdrawBdt}–{maxWithdrawBdt} BDT, {withdrawFeePercent}% fee). Cancel pending withdrawals anytime for an instant refund.
+                  </Text>
+                  <Text style={styles.termsBody}>
+                    • Fake TrxIDs, duplicate submissions, or chargebacks result in bans.
+                  </Text>
+                </View>
 
-            <View style={styles.termsCard}>
-              <Text style={styles.termsTitle}>Privacy &amp; Fraud Security</Text>
-              <Text style={styles.termsBody}>
-                • We record your bKash sender number, TrxID, Android device ID,
-                and server IP strictly to prevent duplicate claims and spam.
-              </Text>
-              <Text style={styles.termsBody}>
-                • Every coin credit and debit is stored in an immutable ledger
-                for dispute resolution.
-              </Text>
-            </View>
-          </View>
-        ) : null}
+                <View style={styles.termsCard}>
+                  <View style={styles.termsTitleRow}>
+                    <SparksLogo size={15} />
+                    <Text style={styles.termsTitle}>Sparks &amp; Free Rewards</Text>
+                  </View>
+                  <Text style={styles.termsBody}>
+                    • Sparks are non-withdrawable reward points (1 COIN = {sparksPerCoin} Sparks value) for Giveaways and eligible in-app features. Cannot be topped up or swapped into COIN.
+                  </Text>
+                  <Text style={styles.termsBody}>
+                    {sparksMethods.length > 0
+                      ? `• Active free ways: ${sparksMethods.map((m) => m.title).join(", ")}.${dailyPromoCap > 0 ? ` Promo feed limit: ${dailyPromoCap} Sparks/day.` : ""}`
+                      : "• Free Sparks earning campaigns are currently paused by admin."}
+                  </Text>
+                  <Text style={styles.termsBody}>
+                    • Anti-cheat checks apply: self-engagement, same-device/IP farming, or deleting rewarded posts triggers automatic Sparks clawback and wallet freeze.
+                  </Text>
+                  {sparksMethods.length > 0 ? (
+                    <TouchableOpacity
+                      activeOpacity={0.8}
+                      onPress={() => {
+                        hapticLight();
+                        setShowSparksGuide(true);
+                      }}
+                      style={styles.termsLinkBtn}
+                    >
+                      <Text style={styles.termsLinkText}>View Active Sparks Ways</Text>
+                      <ChevronRight size={13} color={COLORS.brandPrimary} strokeWidth={2.2} />
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
+
+                <View style={styles.termsCard}>
+                  <View style={styles.termsTitleRow}>
+                    <ShieldCheck size={15} color={COLORS.textPrimary} strokeWidth={2.1} />
+                    <Text style={styles.termsTitle}>Buy &amp; Sell Escrow</Text>
+                  </View>
+                  <Text style={styles.termsBody}>
+                    • Marketplace deals use COIN in 10 COIN multiples. Buyer COIN locks in escrow upon offer acceptance until buyer confirms delivery.
+                  </Text>
+                  <Text style={styles.termsBody}>
+                    • If the buyer does not respond within 10h after seller account handoff, escrow auto-releases to the seller.
+                  </Text>
+                  <Text style={styles.termsBody}>
+                    • Trade chat messages cannot be deleted. Mention @admin anytime for dispute support. Keep screen recordings of login/handoff as proof.
+                  </Text>
+                </View>
+
+                <View style={styles.termsCard}>
+                  <View style={styles.termsTitleRow}>
+                    <ShieldAlert size={15} color={COLORS.textPrimary} strokeWidth={2.1} />
+                    <Text style={styles.termsTitle}>Privacy &amp; Audit Ledger</Text>
+                  </View>
+                  <Text style={styles.termsBody}>
+                    • bKash numbers, TrxIDs, device fingerprints, and server IPs are stored strictly to prevent duplicate claims, abuse, and fraud.
+                  </Text>
+                  <Text style={styles.termsBody}>
+                    • Every COIN and Sparks balance change is recorded in an immutable ledger for dispute audits.
+                  </Text>
+                </View>
+              </View>
+            ) : null}
+          </>
+        )}
       </ScrollView>
     </SwipeableBottomSheet>
   );
@@ -1021,6 +1123,9 @@ const styles = StyleSheet.create({
     paddingLeft: 4,
     paddingRight: 10,
     paddingVertical: 4,
+  },
+  balanceBadgeActive: {
+    backgroundColor: COLORS.brandTint,
   },
   frozenTag: {
     fontSize: 11,
@@ -1395,6 +1500,18 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     lineHeight: 16,
     color: COLORS.textSecondary,
+  },
+  termsLinkBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+    alignSelf: "flex-start",
+    paddingTop: 4,
+  },
+  termsLinkText: {
+    fontSize: 11.5,
+    fontWeight: "700",
+    color: COLORS.brandPrimary,
   },
   scheduleCard: {
     flexDirection: "row",

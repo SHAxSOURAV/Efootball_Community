@@ -35,6 +35,7 @@ import { LiveRoomBanner } from "@/components/room/LiveRoomBanner";
 import { RoomsModal } from "@/components/room/RoomsModal";
 import { announcementService } from "@/services/announcementService";
 import { chatService } from "@/services/chatService";
+import { notificationService } from "@/services/notificationService";
 import { postService } from "@/services/postService";
 import { roomService } from "@/services/roomService";
 import { userService } from "@/services/userService";
@@ -117,6 +118,12 @@ export default function HomeScreen() {
     staleTime: 15_000,
   });
 
+  const unreadNotificationsQuery = useQuery({
+    queryKey: ["my-notifications-unread"],
+    queryFn: async () => (await notificationService.getUnreadCount()).data,
+    staleTime: 15_000,
+  });
+
   const activeRoomsQuery = useQuery({
     queryKey: ["active-rooms"],
     queryFn: async () => (await roomService.getActiveRooms()).data,
@@ -128,6 +135,7 @@ export default function HomeScreen() {
       void queryClient.invalidateQueries({ queryKey: ["chat-unread-count"] });
       void queryClient.invalidateQueries({ queryKey: ["active-rooms"] });
       void queryClient.invalidateQueries({ queryKey: ["announcement-summary"] });
+      void queryClient.invalidateQueries({ queryKey: ["my-notifications-unread"] });
     }, [queryClient])
   );
 
@@ -277,6 +285,13 @@ export default function HomeScreen() {
   const unreadAnnouncementCount =
     (announcementSummaryQuery.data?.unreadCount ?? 0) +
     (announcementSummaryQuery.data?.pendingAckCount ?? 0);
+  const unreadNotificationCount =
+    unreadNotificationsQuery.data?.unreadCount ?? 0;
+  const totalNotificationCount =
+    unreadNotificationsQuery.data?.totalCount ?? 0;
+  const totalBellUnreadCount = unreadAnnouncementCount + unreadNotificationCount;
+  const hasAnyNotification =
+    totalNotificationCount > 0 || unreadAnnouncementCount > 0;
   const firstName =
     (profile?.name || "Player").trim().split(/\s+/)[0] || "Player";
   const posts = feedQuery.data?.pages.flatMap((p) => p.data) ?? [];
@@ -515,24 +530,26 @@ export default function HomeScreen() {
             />
           </TouchableOpacity>
 
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={() => {
-              hapticLight();
-              router.push("/announcements");
-            }}
-            style={styles.topCircleBtn}
-            accessibilityLabel="Announcements"
-          >
-            <Bell size={19} color={COLORS.textPrimary} strokeWidth={2} />
-            {unreadAnnouncementCount > 0 ? (
-              <View style={styles.unreadBadge}>
-                <Text style={styles.unreadBadgeText}>
-                  {unreadAnnouncementCount > 99 ? "99+" : unreadAnnouncementCount}
-                </Text>
-              </View>
-            ) : null}
-          </TouchableOpacity>
+          {hasAnyNotification ? (
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={() => {
+                hapticLight();
+                router.push("/notifications");
+              }}
+              style={styles.topCircleBtn}
+              accessibilityLabel="Notifications"
+            >
+              <Bell size={19} color={COLORS.textPrimary} strokeWidth={2} />
+              {totalBellUnreadCount > 0 ? (
+                <View style={styles.unreadBadge}>
+                  <Text style={styles.unreadBadgeText}>
+                    {totalBellUnreadCount > 99 ? "99+" : totalBellUnreadCount}
+                  </Text>
+                </View>
+              ) : null}
+            </TouchableOpacity>
+          ) : null}
 
           <TouchableOpacity
             activeOpacity={0.8}

@@ -1,9 +1,11 @@
-import { useMemo, useState } from "react";
+import { ComponentRef, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Keyboard,
   KeyboardAvoidingView,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
@@ -45,6 +47,41 @@ export default function RegisterScreen() {
   const [consentChecked, setConsentChecked] = useState(false);
   const [viewerDoc, setViewerDoc] = useState<LegalDocType | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const emailRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const referralRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const confirmRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const focusedBottomFieldRef = useRef<"password" | "confirm" | null>(null);
+
+  const scrollLowerFieldIntoView = (field: "password" | "confirm") => {
+    focusedBottomFieldRef.current = field;
+    setTimeout(() => {
+      if (field === "confirm") {
+        scrollRef.current?.scrollToEnd({ animated: true });
+      } else {
+        scrollRef.current?.scrollTo({ y: 220, animated: true });
+      }
+    }, 90);
+  };
+
+  useEffect(() => {
+    const showSub = Keyboard.addListener("keyboardDidShow", () => {
+      setKeyboardOpen(true);
+      if (focusedBottomFieldRef.current) {
+        scrollLowerFieldIntoView(focusedBottomFieldRef.current);
+      }
+    });
+    const hideSub = Keyboard.addListener("keyboardDidHide", () => {
+      setKeyboardOpen(false);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   const checks = useMemo(
     () => ({
@@ -152,7 +189,11 @@ export default function RegisterScreen() {
     <SafeAreaView style={styles.safe}>
       <KeyboardAvoidingView style={styles.flex} behavior="padding">
         <ScrollView
-          contentContainerStyle={styles.scroll}
+          ref={scrollRef}
+          contentContainerStyle={[
+            styles.scroll,
+            keyboardOpen && styles.scrollKeyboardOpen,
+          ]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
@@ -170,7 +211,7 @@ export default function RegisterScreen() {
 
           <Text style={styles.title}>Create account</Text>
           <Text style={styles.subtitle}>
-            Join Efootball Community in seconds
+            Join ECommunity in seconds
           </Text>
 
           <View style={styles.form}>
@@ -181,8 +222,14 @@ export default function RegisterScreen() {
               onChangeText={(value) => setName(value.slice(0, 24))}
               maxLength={24}
               textContentType="name"
+              returnKeyType="next"
+              onFocus={() => {
+                focusedBottomFieldRef.current = null;
+              }}
+              onSubmitEditing={() => emailRef.current?.focus()}
             />
             <AuthInput
+              ref={emailRef}
               label="Email"
               placeholder="name@example.com"
               value={email}
@@ -191,22 +238,37 @@ export default function RegisterScreen() {
               autoCorrect={false}
               keyboardType="email-address"
               textContentType="emailAddress"
+              returnKeyType="next"
+              onFocus={() => {
+                focusedBottomFieldRef.current = null;
+              }}
+              onSubmitEditing={() => referralRef.current?.focus()}
             />
             <AuthInput
+              ref={referralRef}
               label="Referral Code (optional)"
               placeholder="Enter invite code"
               value={referralCode}
               onChangeText={setReferralCode}
               autoCapitalize="characters"
               autoCorrect={false}
+              returnKeyType="next"
+              onFocus={() => {
+                focusedBottomFieldRef.current = null;
+              }}
+              onSubmitEditing={() => passwordRef.current?.focus()}
             />
             <AuthInput
+              ref={passwordRef}
               label="Password"
               placeholder="Create a strong password"
               value={password}
               onChangeText={setPassword}
               isPassword
               textContentType="newPassword"
+              returnKeyType="next"
+              onFocus={() => scrollLowerFieldIntoView("password")}
+              onSubmitEditing={() => confirmRef.current?.focus()}
             />
 
             <View style={styles.checklist}>
@@ -216,11 +278,21 @@ export default function RegisterScreen() {
             </View>
 
             <AuthInput
+              ref={confirmRef}
               label="Confirm Password"
               placeholder="Re-enter password"
               value={confirmPassword}
               onChangeText={setConfirmPassword}
               isPassword
+              returnKeyType={canSubmit ? "go" : "done"}
+              onFocus={() => scrollLowerFieldIntoView("confirm")}
+              onSubmitEditing={() => {
+                if (canSubmit) {
+                  handleSubmit();
+                } else {
+                  Keyboard.dismiss();
+                }
+              }}
               error={
                 confirmPassword.length > 0 && !passwordsMatch
                   ? "Passwords do not match"
@@ -357,6 +429,9 @@ const styles = StyleSheet.create({
     paddingTop: SPACING.base,
     paddingBottom: SPACING.xl,
   },
+  scrollKeyboardOpen: {
+    paddingBottom: SPACING.xxl,
+  },
   backBtn: {
     width: 40,
     height: 40,
@@ -378,9 +453,7 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: COLORS.textSecondary,
   },
-  form: {
-    flex: 1,
-  },
+  form: {},
   checklist: {
     flexDirection: "row",
     flexWrap: "wrap",

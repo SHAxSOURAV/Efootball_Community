@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "Efootball Community",
+    "name": "ECommunity",
     "slug": "efootball-community",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "efootball",
@@ -17,7 +17,7 @@
         "backgroundColor": "#0C0C0E"
       },
       "package": "com.efootball.community",
-      "versionCode": 1,
+      "versionCode": 4,
       "permissions": [
         "REQUEST_INSTALL_PACKAGES"
       ],
@@ -51,7 +51,7 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Allow Efootball Community to access your photos to upload your profile picture and game plan.",
+          "photosPermission": "Allow ECommunity to access your photos to upload your profile picture and game plan.",
           "microphonePermission": false,
           "colors": {
             "cropToolbarColor": "#D32F3F"
@@ -72,10 +72,12 @@
             "enableMinifyInReleaseBuilds": true,
             "enableShrinkResourcesInReleaseBuilds": true,
             "enablePngCrunchInReleaseBuilds": true,
+            "enableBundleCompression": true,
+            "gifEnabled": false,
             "useLegacyPackaging": true,
+            "extraProguardRules": "-assumenosideeffects class android.util.Log {\n  public static boolean isLoggable(java.lang.String, int);\n  public static int v(...);\n  public static int d(...);\n  public static int i(...);\n  public static int w(...);\n}",
             "buildArchs": [
-              "arm64-v8a",
-              "armeabi-v7a"
+              "arm64-v8a"
             ]
           }
         }
@@ -91,7 +93,8 @@
       "eas": {
         "projectId": "d9de36e0-03fa-4dbb-9b68-e108ff333871"
       },
-      "oneSignalAppId": "83c5efcd-bd67-413d-b871-eceba9e1a590"
+      "oneSignalAppId": "83c5efcd-bd67-413d-b871-eceba9e1a590",
+      "developer": "Sadim Hasan"
     },
     "owner": "aourav"
   }

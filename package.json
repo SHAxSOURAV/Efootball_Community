@@ -1,6 +1,7 @@
 {
-  "name": "mount-fuji-mobile",
-  "version": "1.0.0",
+  "name": "ecommunity-mobile",
+  "version": "1.0.1",
+  "author": "Sadim Hasan",
   "main": "expo-router/entry",
   "scripts": {
     "start": "expo start",

@@ -16,6 +16,7 @@ import {
   Edit3,
   FileText,
   LogOut,
+  MessageSquarePlus,
   ShieldCheck,
   Trash2,
   X,
@@ -352,6 +353,26 @@ export default function ProfileScreen() {
               <ChevronRight size={18} color={COLORS.textMutedSpec} strokeWidth={1.75} />
             </View>
           </TouchableOpacity>
+
+          <View style={styles.divider} />
+
+          <TouchableOpacity
+            style={styles.menuRow}
+            activeOpacity={0.75}
+            onPress={() => {
+              hapticLight();
+              router.push("/feedback");
+            }}
+          >
+            <View style={styles.rowLeft}>
+              <MessageSquarePlus size={18} color={COLORS.textPrimary} strokeWidth={1.75} />
+              <Text style={styles.menuText}>Feedback</Text>
+            </View>
+            <View style={styles.updateRowRight}>
+              <Text style={styles.versionTag}>Vote &amp; Report</Text>
+              <ChevronRight size={18} color={COLORS.textMutedSpec} strokeWidth={1.75} />
+            </View>
+          </TouchableOpacity>
         </View>
 
         <Text style={styles.sectionLabel}>Account</Text>
@@ -391,6 +412,10 @@ export default function ProfileScreen() {
             </View>
           </TouchableOpacity>
         </View>
+
+        <Text style={styles.appMetaFooter}>
+          ECommunity v{installedApp.versionName} · By Sadim Hasan
+        </Text>
       </ScrollView>
 
       <LegalViewerModal
@@ -727,6 +752,14 @@ const styles = StyleSheet.create({
     height: 1,
     backgroundColor: COLORS.bgPrimary,
     marginHorizontal: SPACING.base,
+  },
+  appMetaFooter: {
+    textAlign: "center",
+    fontSize: 11.5,
+    fontWeight: "600",
+    color: COLORS.textMutedSpec,
+    marginTop: SPACING.lg,
+    marginBottom: SPACING.sm,
   },
   modalBackdrop: {
     paddingHorizontal: SPACING.xl,
