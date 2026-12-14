@@ -70,6 +70,13 @@ router.add_api_route(
     dependencies=[Depends(auth(config.auth_level.admin))],
 )
 router.add_api_route(
+    "/infrastructure/health",
+    AdminController.get_infrastructure_health,
+    methods=["GET"],
+    dependencies=[Depends(auth(config.auth_level.admin))],
+    summary="Retrieve live EC2 host health and third-party service usage/quotas",
+)
+router.add_api_route(
     "/users",
     AdminController.get_all_users,
     methods=["GET"],

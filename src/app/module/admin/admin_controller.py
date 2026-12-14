@@ -261,6 +261,24 @@ async def dismiss_post_reports(request: Request) -> JSONResponse:
     )
 
 
+@catch_async
+async def get_infrastructure_health(request: Request) -> JSONResponse:
+    force_refresh = str(request.query_params.get("refresh", "")).lower() in (
+        "1",
+        "true",
+        "yes",
+    )
+    result = await AdminService.get_infrastructure_health(force_refresh=force_refresh)
+    return send_response(
+        {
+            "statusCode": 200,
+            "success": True,
+            "message": "Infrastructure health & quotas retrieved successfully",
+            "data": result,
+        }
+    )
+
+
 class AdminController:
     create_admin = staticmethod(create_admin)
     update_profile = staticmethod(update_profile)
@@ -278,3 +296,4 @@ class AdminController:
     delete_post = staticmethod(delete_post)
     restore_post = staticmethod(restore_post)
     dismiss_post_reports = staticmethod(dismiss_post_reports)
+    get_infrastructure_health = staticmethod(get_infrastructure_health)

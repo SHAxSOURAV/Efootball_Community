@@ -2,6 +2,7 @@ from typing import Any
 
 from fastapi import Request
 
+from src.app.module.admin.admin_infra_service import get_infrastructure_health
 from src.app.module.admin.admin_model import Admin
 from src.app.module.admin.admin_stats_service import (
     get_breakdowns_statistics,
@@ -125,5 +126,6 @@ class AdminService:
     get_audit_logs = staticmethod(get_audit_logs)
     get_all_users = staticmethod(get_all_users)
     get_user_by_id = staticmethod(get_user_by_id)
+    get_infrastructure_health = staticmethod(get_infrastructure_health)
 
 

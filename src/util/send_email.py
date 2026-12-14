@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
 from functools import lru_cache
@@ -5,6 +6,7 @@ from functools import lru_cache
 import aiosmtplib
 
 from src.config import config
+from src.connection.connect_redis import get_redis_client
 from src.mail.base_email_temp import BRAND_LOGO_CID, BRAND_LOGO_PATH, html_to_plain_text
 
 
@@ -56,6 +58,25 @@ def build_email_message(options: dict) -> EmailMessage:
     return message
 
 
+def smtp_daily_counter_key(day_str: str | None = None) -> str:
+    day = day_str or datetime.now(UTC).strftime("%Y-%m-%d")
+    return f"smtp:daily_sent:{day}"
+
+
+async def _record_daily_smtp_sent() -> None:
+    """Best-effort atomic counter for daily SMTP emails (fail-open if Redis is offline)."""
+    client = get_redis_client()
+    if client is None:
+        return
+    try:
+        key = smtp_daily_counter_key()
+        count = await client.incr(key)
+        if count == 1:
+            await client.expire(key, 26 * 3600)
+    except Exception:
+        pass
+
+
 async def send_email(options: dict) -> None:
     message = build_email_message(options)
     port = config.smtp.smtp_port or 587
@@ -70,3 +91,4 @@ async def send_email(options: dict) -> None:
         start_tls=port != 465,
         timeout=15.0,
     )
+    await _record_daily_smtp_sent()

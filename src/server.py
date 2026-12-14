@@ -54,6 +54,8 @@ def _force_exit(exit_code: int) -> None:
     error_logger.error("Forced shutdown after timeout")
     import os
 
+import utils.transport
+import utils.session
     os._exit(exit_code)
 
 
