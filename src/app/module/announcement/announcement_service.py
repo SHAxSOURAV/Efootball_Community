@@ -9,6 +9,7 @@ from beanie import PydanticObjectId
 from bson import ObjectId
 from pymongo import DESCENDING
 
+from src.app.module.admin.admin_model import Admin
 from src.app.module.admin.audit_log_model import AuditLog
 from src.app.module.announcement.announcement_analytics_service import (
     compute_live_version_counts,
@@ -30,6 +31,7 @@ from src.app.module.announcement.announcement_model import (
     AnnouncementVersion,
 )
 from src.app.module.auth.auth_model import Auth
+from src.app.module.user.user_model import User
 from src.connection.socket_server import sio
 from src.error.api_error import ApiError
 from src.types.auth_types import AuthUserPayload
@@ -180,10 +182,14 @@ async def search_target_users(query: dict[str, Any]) -> list[dict[str, Any]]:
     filt: dict[str, Any] = active_auth_base_filter()
     if search:
         safe = re.escape(search)
-        filt["$or"] = [
+        search_or: list[dict[str, Any]] = [
             {"name": {"$regex": safe, "$options": "i"}},
             {"email": {"$regex": safe, "$options": "i"}},
         ]
+        if ObjectId.is_valid(search):
+            search_or.append({"_id": ObjectId(search)})
+        filt["$or"] = search_or
+
     rows = (
         await Auth.get_pymongo_collection()
         .find(filt, {"_id": 1, "name": 1, "email": 1, "role": 1})
@@ -191,6 +197,35 @@ async def search_target_users(query: dict[str, Any]) -> list[dict[str, Any]]:
         .limit(limit)
         .to_list(length=limit)
     )
+    if not rows:
+        return []
+
+    auth_ids = [r["_id"] for r in rows]
+    user_task = (
+        User.get_pymongo_collection()
+        .find({"authId": {"$in": auth_ids}}, {"authId": 1, "profile_image": 1})
+        .to_list(length=len(auth_ids))
+    )
+    admin_ids = [r["_id"] for r in rows if r.get("role") in ("ADMIN", "SUPER_ADMIN")]
+    if admin_ids:
+        admin_task = (
+            Admin.get_pymongo_collection()
+            .find({"authId": {"$in": admin_ids}}, {"authId": 1, "profile_image": 1})
+            .to_list(length=len(admin_ids))
+        )
+        user_docs, admin_docs = await asyncio.gather(user_task, admin_task)
+    else:
+        user_docs = await user_task
+        admin_docs = []
+
+    avatar_map = {
+        doc["authId"]: doc.get("profile_image")
+        for doc in [*user_docs, *admin_docs]
+        if doc.get("authId")
+    }
+    for row in rows:
+        row["profile_image"] = avatar_map.get(row["_id"])
+
     return serialize(rows)  # type: ignore[no-any-return]
 
 

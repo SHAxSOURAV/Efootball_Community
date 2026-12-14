@@ -81,6 +81,19 @@ class Auth(TimestampedDocument):
             pymongo.IndexModel(
                 [("isDeleted", pymongo.ASCENDING), ("deletedAt", pymongo.ASCENDING)]
             ),
+            pymongo.IndexModel(
+                [
+                    ("isDeleted", pymongo.ASCENDING),
+                    ("role", pymongo.ASCENDING),
+                    ("createdAt", pymongo.DESCENDING),
+                ]
+            ),
+            pymongo.IndexModel(
+                [
+                    ("isDeleted", pymongo.ASCENDING),
+                    ("createdAt", pymongo.DESCENDING),
+                ]
+            ),
             pymongo.IndexModel([("googleId", pymongo.ASCENDING)], sparse=True),
             pymongo.IndexModel([("appleId", pymongo.ASCENDING)], sparse=True),
         ]

@@ -116,3 +116,71 @@ async def test_patch_user_status_route_validates_request_body_envelope(
         )
         assert bad_res.status_code == 400
 
+
+@pytest.mark.asyncio
+async def test_get_all_users_skip_count_avoids_count_and_post_aggregate() -> None:
+    """Picker queries passing skipCount=true skip count_documents & post aggregation."""
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    from bson import ObjectId
+
+    from src.app.module.admin.admin_user_service import get_all_users
+
+    auth_id = ObjectId()
+    user_id = ObjectId()
+
+    auth_cursor = MagicMock()
+    auth_cursor.sort.return_value = auth_cursor
+    auth_cursor.skip.return_value = auth_cursor
+    auth_cursor.limit.return_value = auth_cursor
+    auth_cursor.to_list = AsyncMock(
+        return_value=[
+            {
+                "_id": auth_id,
+                "name": "Sadim Hasan",
+                "email": "sadim@example.com",
+                "role": EnumUserRole.USER,
+                "status": "ACTIVE",
+                "isBlocked": False,
+                "isActive": True,
+                "isVerified": True,
+                "createdAt": datetime.now(UTC),
+            }
+        ]
+    )
+    auth_col = SimpleNamespace(
+        find=MagicMock(return_value=auth_cursor),
+        count_documents=AsyncMock(),
+    )
+
+    user_cursor = MagicMock()
+    user_cursor.to_list = AsyncMock(
+        return_value=[
+            {
+                "_id": user_id,
+                "authId": auth_id,
+                "profile_image": "https://cdn.example/avatar.jpg",
+            }
+        ]
+    )
+    user_col = SimpleNamespace(find=MagicMock(return_value=user_cursor))
+    post_col = SimpleNamespace(aggregate=AsyncMock())
+
+    with (
+        patch("src.app.module.admin.admin_user_service.Auth.get_pymongo_collection", return_value=auth_col),
+        patch("src.app.module.admin.admin_user_service.User.get_pymongo_collection", return_value=user_col),
+        patch("src.app.module.admin.admin_user_service.Post.get_pymongo_collection", return_value=post_col),
+    ):
+        res = await get_all_users(
+            {"role": "USER", "searchTerm": "Sadim", "limit": 8, "skipCount": "true"},
+            requester={"authId": str(ObjectId()), "role": EnumUserRole.ADMIN},  # type: ignore[arg-type]
+        )
+
+    assert len(res["data"]) == 1
+    assert res["data"][0]["profile_image"] == "https://cdn.example/avatar.jpg"
+    auth_col.count_documents.assert_not_awaited()
+    post_col.aggregate.assert_not_called()
+
+

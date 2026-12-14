@@ -319,15 +319,18 @@ async def get_all_users(
             "$nin": [EnumUserRole.ADMIN, EnumUserRole.SUPER_ADMIN]
         }
 
-    # 3. Search Term (case-insensitive regex on name or email)
+    # 3. Search Term (case-insensitive regex on name/email, plus direct ObjectId lookup)
     search_term = str(query_params.get("searchTerm", "")).strip()
     if search_term:
         escaped_term = re.escape(search_term)
-        regex_filter = {"$regex": escaped_term, "$options": "i"}
-        search_or = [
-            {"name": regex_filter},
-            {"email": regex_filter},
+        name_regex = {"$regex": escaped_term, "$options": "i"}
+        email_regex = {"$regex": escaped_term, "$options": "i"}
+        search_or: list[dict[str, Any]] = [
+            {"name": name_regex},
+            {"email": email_regex},
         ]
+        if ObjectId.is_valid(search_term):
+            search_or.append({"_id": ObjectId(search_term)})
         if "$or" in filter_query:
             filter_query["$and"] = [
                 {"$or": filter_query.pop("$or")},
@@ -338,6 +341,11 @@ async def get_all_users(
 
     page = max(1, int(query_params.get("page", 1)))
     limit = max(1, min(100, int(query_params.get("limit", 20))))
+    skip_count = str(query_params.get("skipCount", "")).strip().lower() in (
+        "1",
+        "true",
+        "yes",
+    )
     skip = (page - 1) * limit
 
     # Sort order: if searching for banned users, sort by bannedAt desc, else createdAt desc
@@ -367,8 +375,12 @@ async def get_all_users(
         .limit(limit)
     )
     auth_docs = await cursor.to_list(length=limit)
-    total = await Auth.get_pymongo_collection().count_documents(filter_query)
-    total_page = (total + limit - 1) // limit if total > 0 else 1
+    if skip_count:
+        total = len(auth_docs)
+        total_page = 1
+    else:
+        total = await Auth.get_pymongo_collection().count_documents(filter_query)
+        total_page = (total + limit - 1) // limit if total > 0 else 1
 
     if not auth_docs:
         return {
@@ -419,17 +431,19 @@ async def get_all_users(
             for a in await admin_cursor.to_list(length=len(admin_auth_ids))
         }
 
-    # Batch post count per user via indexed $match + $group
-    post_count_cursor = await Post.get_pymongo_collection().aggregate(
-        [
-            {"$match": {"authorId": {"$in": auth_ids}, "isDeleted": {"$ne": True}}},
-            {"$group": {"_id": "$authorId", "count": {"$sum": 1}}},
-        ]
-    )
-    post_counts = {
-        row["_id"]: int(row["count"])
-        for row in await post_count_cursor.to_list(length=len(auth_ids))
-    }
+    # Batch post count per user via indexed $match + $group (skip in lightweight picker mode)
+    post_counts: dict[Any, int] = {}
+    if not skip_count:
+        post_count_cursor = await Post.get_pymongo_collection().aggregate(
+            [
+                {"$match": {"authorId": {"$in": auth_ids}, "isDeleted": {"$ne": True}}},
+                {"$group": {"_id": "$authorId", "count": {"$sum": 1}}},
+            ]
+        )
+        post_counts = {
+            row["_id"]: int(row["count"])
+            for row in await post_count_cursor.to_list(length=len(auth_ids))
+        }
 
     # 5. Lightweight List Summary Response
     results = []
