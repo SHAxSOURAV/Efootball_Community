@@ -28,7 +28,7 @@ def check_non_empty(value: str, message: str) -> str:
 
 
 class RegisterBody(BaseModel):
-    name: str | None = None
+    name: str | None = Field(default=None, max_length=24)
     email: str
     password: str
     confirmPassword: str
@@ -65,6 +65,8 @@ class RegisterBody(BaseModel):
         cleaned = v.strip()
         if not cleaned:
             return None
+        if len(cleaned) > 24:
+            raise ValueError("Full name must be at most 24 characters")
         return reject_emojis(cleaned, "Name")
 
     @field_validator("referralCode")

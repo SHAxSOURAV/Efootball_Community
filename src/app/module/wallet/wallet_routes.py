@@ -63,6 +63,27 @@ config_update_ip_limiter = create_limiter(
     message="Too many bKash config update attempts from this network. Please try again later.",
     name="wallet_config_update_ip",
 )
+withdraw_user_limiter = create_limiter(
+    window_ms=24 * 60 * 60 * 1000,
+    limit=3,
+    key_func=_user_rate_key,
+    message="Daily withdrawal request limit reached (3/day). Please try again tomorrow.",
+    name="withdraw_user",
+)
+withdraw_device_limiter = create_limiter(
+    window_ms=24 * 60 * 60 * 1000,
+    limit=3,
+    key_func=_device_rate_key,
+    message="Daily withdrawal request limit reached on this device (3/day).",
+    name="withdraw_device",
+)
+withdraw_ip_limiter = create_limiter(
+    window_ms=24 * 60 * 60 * 1000,
+    limit=3,
+    key_func=_ip_rate_key,
+    message="Daily withdrawal request limit reached from this network. Please try again later.",
+    name="withdraw_ip",
+)
 
 # User Wallet & bKash Top-Up Routes (/api/v1/wallet)
 router.add_api_route(
@@ -70,7 +91,7 @@ router.add_api_route(
     WalletController.get_my_wallet,
     methods=["GET"],
     dependencies=[Depends(auth(config.auth_level.user))],
-    summary="Get current Sparks wallet balance, pending top-ups, and immutable ledger",
+    summary="Get current COIN & Sparks balances, pending top-ups/withdraws, and immutable ledger",
 )
 router.add_api_route(
     "/topup",
@@ -84,6 +105,26 @@ router.add_api_route(
         Depends(topup_ip_limiter),
     ],
     summary="Submit a manual bKash top-up request with deviceId & idempotencyKey",
+)
+router.add_api_route(
+    "/withdraw",
+    WalletController.submit_withdraw,
+    methods=["POST"],
+    dependencies=[
+        Depends(auth(config.auth_level.user)),
+        Depends(validate_request(WalletValidation.submit_withdraw)),
+        Depends(withdraw_user_limiter),
+        Depends(withdraw_device_limiter),
+        Depends(withdraw_ip_limiter),
+    ],
+    summary="Submit a manual bKash withdrawal request (holds COIN immediately)",
+)
+router.add_api_route(
+    "/withdraw/{id}/cancel",
+    WalletController.cancel_withdraw,
+    methods=["POST"],
+    dependencies=[Depends(auth(config.auth_level.user))],
+    summary="Cancel your own pending withdrawal request and refund COIN immediately",
 )
 
 # Admin Coin Management Routes (/api/v1/admin/coins)
@@ -188,7 +229,7 @@ admin_router.add_api_route(
     WalletController.admin_reconcile,
     methods=["POST"],
     dependencies=admin_only,
-    summary="Verify SUM(ledger) == wallet.balance across all wallets",
+    summary="Verify SUM(ledger) == coinBalance and sparksBalance across all wallets",
 )
 admin_router.add_api_route(
     "/config",
@@ -196,6 +237,33 @@ admin_router.add_api_route(
     methods=["GET"],
     dependencies=admin_only,
     summary="Get active top-up bKash number & Sparks wallet settings",
+)
+admin_router.add_api_route(
+    "/withdraws",
+    WalletController.admin_list_withdraws,
+    methods=["GET"],
+    dependencies=admin_only,
+    summary="List bKash withdraw requests with status filter and fraud search",
+)
+admin_router.add_api_route(
+    "/withdraws/{id}/approve",
+    WalletController.admin_approve_withdraw,
+    methods=["POST"],
+    dependencies=[
+        Depends(auth(config.auth_level.admin)),
+        Depends(validate_request(WalletValidation.approve_withdraw)),
+    ],
+    summary="Approve a pending withdraw request after sending bKash & recording unique payoutTrxId",
+)
+admin_router.add_api_route(
+    "/withdraws/{id}/reject",
+    WalletController.admin_reject_withdraw,
+    methods=["POST"],
+    dependencies=[
+        Depends(auth(config.auth_level.admin)),
+        Depends(validate_request(WalletValidation.reject_withdraw)),
+    ],
+    summary="Reject a pending withdraw request and refund held COIN",
 )
 admin_router.add_api_route(
     "/config",
@@ -207,5 +275,5 @@ admin_router.add_api_route(
         Depends(config_update_ip_limiter),
         Depends(validate_request(WalletValidation.update_config)),
     ],
-    summary="Update receiving bKash top-up number from dashboard (SUPER_ADMIN only)",
+    summary="Update receiving bKash number or withdraw mode from dashboard (SUPER_ADMIN only)",
 )

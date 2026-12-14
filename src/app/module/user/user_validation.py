@@ -54,7 +54,7 @@ def validate_cloudinary_image_url(value: str, field_label: str) -> str:
 class UpdateProfileBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    name: str | None = Field(default=None, min_length=2, max_length=80)
+    name: str | None = Field(default=None, min_length=2, max_length=24)
     phoneNumber: str | None = Field(default=None, max_length=24)
     gender: GenderOption | None = None
     dateOfBirth: str | None = None
@@ -82,6 +82,8 @@ class UpdateProfileBody(BaseModel):
             return None
         if len(cleaned) < 2:
             raise ValueError("Name must be at least 2 characters")
+        if len(cleaned) > 24:
+            raise ValueError("Full name must be at most 24 characters")
         return reject_emojis(cleaned, "Name")
 
     @field_validator("favoritePlayer")

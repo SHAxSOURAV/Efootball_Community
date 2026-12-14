@@ -2,6 +2,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from httpx import AsyncClient
+from pydantic import ValidationError
 
 from src.app.module.auth import auth_service
 from src.app.module.auth.auth_validation import Register
@@ -363,3 +364,73 @@ async def test_registration_non_email_duplicate_key_raises_conflict(
         )
     assert exc_info.value.status_code == 409
     assert "Account active" not in exc_info.value.message
+
+
+@pytest.mark.asyncio
+async def test_login_unactivated_account_returns_activation_code(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Signing in to an unactivated account returns 400 with ACCOUNT_NOT_ACTIVATED."""
+    fake_auth = MagicMock(
+        id="auth_inactive",
+        password="hashed_password",
+        lockUntil=None,
+        failedLoginAttempts=0,
+        isBlocked=False,
+        isDeleted=False,
+        isActive=False,
+    )
+    monkeypatch.setattr(
+        auth_service.Auth,
+        "is_auth_exist",
+        AsyncMock(return_value=fake_auth),
+    )
+    monkeypatch.setattr(
+        auth_service.Auth,
+        "is_password_matched",
+        AsyncMock(return_value=True),
+    )
+
+    with pytest.raises(auth_service.ApiError) as exc_info:
+        await auth_service.login_account(
+            {"email": "kalu.01.zip@gmail.com", "password": "Secure123"}
+        )
+
+    assert exc_info.value.status_code == 400
+    assert exc_info.value.code == "ACCOUNT_NOT_ACTIVATED"
+    assert "activate your account" in exc_info.value.message.lower()
+
+
+def test_register_rejects_full_name_over_24_chars() -> None:
+    """Register schema permits <= 24 chars and rejects > 24 chars."""
+    valid = Register.model_validate(
+        {
+            "body": {
+                "name": "A" * 24,
+                "email": "player@example.com",
+                "password": "StrongPassword123",
+                "confirmPassword": "StrongPassword123",
+                "acceptedTerms": True,
+                "acceptedPrivacy": True,
+                "termsVersion": "1.0.0",
+                "privacyVersion": "1.0.0",
+            }
+        }
+    )
+    assert valid.body.name == "A" * 24
+
+    with pytest.raises(ValidationError):
+        Register.model_validate(
+            {
+                "body": {
+                    "name": "A" * 25,
+                    "email": "player@example.com",
+                    "password": "StrongPassword123",
+                    "confirmPassword": "StrongPassword123",
+                    "acceptedTerms": True,
+                    "acceptedPrivacy": True,
+                    "termsVersion": "1.0.0",
+                    "privacyVersion": "1.0.0",
+                }
+            }
+        )

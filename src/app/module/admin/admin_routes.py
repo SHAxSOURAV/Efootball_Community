@@ -2,12 +2,27 @@ from fastapi import APIRouter, Depends
 
 from src.app.middleware.auth import auth
 from src.app.middleware.file_uploader import upload_file
+from src.app.middleware.limiter import login_email_cooldown_limiter, login_limiter
 from src.app.middleware.validate_request import validate_request
 from src.app.module.admin.admin_controller import AdminController
 from src.app.module.admin.admin_validation import AdminValidation
+from src.app.module.auth.auth_controller import AuthController
+from src.app.module.auth.auth_validation import AuthValidation
 from src.config import config
 
 router = APIRouter()
+
+router.add_api_route(
+    "/auth/sign-in",
+    AuthController.admin_sign_in,
+    methods=["POST"],
+    dependencies=[
+        Depends(login_limiter),
+        Depends(login_email_cooldown_limiter),
+        Depends(validate_request(AuthValidation.sign_in)),
+    ],
+    summary="Sign in to the admin dashboard (Admin / Super Admin only)",
+)
 
 router.add_api_route(
     "/create-admin",

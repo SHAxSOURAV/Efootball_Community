@@ -17,6 +17,7 @@ from urllib.parse import urlparse
 
 import aioboto3
 import aiofiles
+from botocore.config import Config as BotoConfig
 
 from src.config import config
 from src.util.logger import logger
@@ -48,6 +49,26 @@ def get_s3_session() -> aioboto3.Session:
         aws_secret_access_key=config.s3.secret_access_key,
         region_name=config.s3.region,
     )
+
+
+def _s3_client_kwargs() -> dict[str, Any]:
+    """Builds client kwargs supporting both AWS S3 and Cloudflare R2 endpoints."""
+    kwargs: dict[str, Any] = {
+        "config": BotoConfig(signature_version="s3v4"),
+    }
+    if config.s3.endpoint_url:
+        kwargs["endpoint_url"] = config.s3.endpoint_url
+    return kwargs
+
+
+def build_public_object_url(s3_key: str) -> str:
+    """Builds public URL from S3_PUBLIC_URL (R2 custom domain) or standard S3 URL."""
+    clean_key = s3_key.lstrip("/")
+    if config.s3.public_url:
+        return f"{config.s3.public_url}/{clean_key}"
+    if config.s3.endpoint_url:
+        return f"{config.s3.endpoint_url.rstrip('/')}/{config.s3.bucket_name}/{clean_key}"
+    return f"https://{config.s3.bucket_name}.s3.{config.s3.region}.amazonaws.com/{clean_key}"
 
 
 def _extract_s3_key(s3_url_or_key: str) -> str:
@@ -104,22 +125,24 @@ async def upload_file_to_s3(
 
     session = get_s3_session()
     try:
-        async with session.client("s3") as s3:
+        async with session.client("s3", **_s3_client_kwargs()) as s3:
             async with aiofiles.open(local_path, "rb") as f:
                 file_bytes = await f.read()
 
-            await s3.put_object(
-                Bucket=bucket,
-                Key=s3_key,
-                Body=file_bytes,
-                ContentType=content_type,
-                Tagging=tagging_str,
-            )
+            put_kwargs: dict[str, Any] = {
+                "Bucket": bucket,
+                "Key": s3_key,
+                "Body": file_bytes,
+                "ContentType": content_type,
+            }
+            if not config.s3.endpoint_url:
+                put_kwargs["Tagging"] = tagging_str
+            await s3.put_object(**put_kwargs)
 
         # Successfully uploaded: unlink local temporary file
         unlink_file(local_path)
 
-        s3_url = f"https://{bucket}.s3.{config.s3.region}.amazonaws.com/{s3_key}"
+        s3_url = build_public_object_url(s3_key)
         logger.info(
             f"File uploaded to AWS S3: {s3_url} (Category: {retention_category})"
         )
@@ -143,7 +166,7 @@ async def delete_file_from_s3(s3_url_or_key: str) -> bool:
 
     session = get_s3_session()
     try:
-        async with session.client("s3") as s3:
+        async with session.client("s3", **_s3_client_kwargs()) as s3:
             await s3.delete_object(Bucket=bucket, Key=s3_key)
         logger.info(f"Deleted AWS S3 object: {s3_key}")
         return True
@@ -158,6 +181,7 @@ async def generate_presigned_upload_url(
     content_type: str = "image/jpeg",
     expires_in: int = 3600,
     retention_category: str = "profiles",
+    include_tagging: bool = True,
 ) -> dict[str, Any]:
     """Generates a cryptographic presigned PUT URL for direct client-to-S3 uploads.
 
@@ -176,23 +200,24 @@ async def generate_presigned_upload_url(
     assert bucket is not None
 
     session = get_s3_session()
-    async with session.client("s3") as s3:
+    async with session.client("s3", **_s3_client_kwargs()) as s3:
         params: dict[str, Any] = {
             "Bucket": bucket,
             "Key": unique_key,
             "ContentType": content_type,
-            "Tagging": (
+        }
+        if include_tagging and not config.s3.endpoint_url:
+            params["Tagging"] = (
                 f"RetentionCategory={retention_category}&"
                 f"UploadedAt={datetime.now(UTC).strftime('%Y%m%d')}"
-            ),
-        }
+            )
         presigned_url = await s3.generate_presigned_url(
             ClientMethod="put_object",
             Params=params,
             ExpiresIn=expires_in,
         )
 
-    public_url = f"https://{bucket}.s3.{config.s3.region}.amazonaws.com/{unique_key}"
+    public_url = build_public_object_url(unique_key)
 
     return {
         "configured": True,
@@ -216,9 +241,28 @@ async def generate_presigned_download_url(
     assert bucket is not None
 
     session = get_s3_session()
-    async with session.client("s3") as s3:
+    async with session.client("s3", **_s3_client_kwargs()) as s3:
         return await s3.generate_presigned_url(
             ClientMethod="get_object",
             Params={"Bucket": bucket, "Key": s3_key},
             ExpiresIn=expires_in,
         )
+
+
+async def head_s3_object(s3_key: str) -> dict[str, Any] | None:
+    """Verifies an uploaded object exists in S3/R2 and returns its metadata."""
+    if not is_s3_configured() or not s3_key:
+        return None
+    bucket = config.s3.bucket_name
+    assert bucket is not None
+    session = get_s3_session()
+    try:
+        async with session.client("s3", **_s3_client_kwargs()) as s3:
+            res = await s3.head_object(Bucket=bucket, Key=s3_key)
+            return {
+                "contentLength": int(res.get("ContentLength", 0)),
+                "contentType": str(res.get("ContentType", "")),
+                "etag": str(res.get("ETag", "")).strip('"'),
+            }
+    except Exception:
+        return None

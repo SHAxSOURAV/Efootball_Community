@@ -10,6 +10,12 @@ from src.app.module.admin.admin_model import Admin
 from src.app.module.admin.audit_log_model import AuditLog
 from src.app.module.auth.auth_model import Auth
 from src.app.module.auth.session_service import SessionService
+from src.app.module.marketplace.marketplace_resolution_service import (
+    freeze_active_orders_for_banned_user,
+)
+from src.app.module.marketplace.marketplace_service import (
+    suspend_listings_for_banned_user,
+)
 from src.app.module.post.post_model import Post
 from src.app.module.referral.referral_service import clawback_referrals_on_user_ban
 from src.app.module.user.user_model import User
@@ -194,6 +200,13 @@ async def manage_user_status(
         fire_and_forget(
             clawback_referrals_on_user_ban(
                 target_auth["_id"], admin_user, reason or "Account banned"
+            )
+        )
+    if action in ("BAN", "SUSPEND", "UNAPPROVE"):
+        fire_and_forget(suspend_listings_for_banned_user(target_auth["_id"]))
+        fire_and_forget(
+            freeze_active_orders_for_banned_user(
+                target_auth["_id"], reason or f"Account {action}"
             )
         )
 

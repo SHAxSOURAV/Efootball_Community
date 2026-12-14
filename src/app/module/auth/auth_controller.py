@@ -75,13 +75,11 @@ async def activate_account(request: Request) -> JSONResponse:
     return response
 
 
-@catch_async
-async def login_account(request: Request) -> JSONResponse:
+async def _perform_login(request: Request, *, admin_only: bool) -> JSONResponse:
     ip = get_client_ip(request)
     user_agent = request.headers.get("user-agent", "")
-    result = await AuthService.login_account(
-        await get_body(request), ip=ip, user_agent=user_agent
-    )
+    login_fn = AuthService.admin_login_account if admin_only else AuthService.login_account
+    result = await login_fn(await get_body(request), ip=ip, user_agent=user_agent)
 
     msg = (
         "Log in successful. Account deletion request has been canceled."
@@ -99,6 +97,16 @@ async def login_account(request: Request) -> JSONResponse:
     )
     _set_refresh_cookie(response, result["refreshToken"])
     return response
+
+
+@catch_async
+async def login_account(request: Request) -> JSONResponse:
+    return await _perform_login(request, admin_only=False)
+
+
+@catch_async
+async def admin_login_account(request: Request) -> JSONResponse:
+    return await _perform_login(request, admin_only=True)
 
 
 @catch_async
@@ -349,6 +357,7 @@ class AuthController:
     get_me = staticmethod(get_me)
     delete_me = staticmethod(delete_me)
     sign_in = staticmethod(login_account)
+    admin_sign_in = staticmethod(admin_login_account)
     sign_up = staticmethod(registration_account)
     google_sign_in = staticmethod(google_sign_in)
     apple_sign_in = staticmethod(apple_sign_in)

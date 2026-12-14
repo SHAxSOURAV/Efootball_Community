@@ -10,7 +10,9 @@ from pydantic import Field
 from src.util.base_document import TimestampedDocument
 
 ReferralStatus = Literal["pending", "confirmed", "rejected", "clawed_back"]
-ReferralActionRequirement = Literal["none", "daily_claim", "giveaway_entry"]
+ReferralActionRequirement = Literal[
+    "none", "daily_claim", "giveaway_entry", "post_create"
+]
 
 
 class ReferralConfig(TimestampedDocument):
@@ -23,7 +25,7 @@ class ReferralConfig(TimestampedDocument):
     endAt: datetime | None = None
     referrerRewardSparks: int = 5
     inviteeRewardSparks: int = 2
-    requireFirstAction: ReferralActionRequirement = "none"
+    requireFirstAction: ReferralActionRequirement = "daily_claim"
     maxRewardedPerUserDaily: int = 10
     maxRewardedPerUserTotal: int = 100
     maxSignupsPerDevice: int = 2

@@ -17,7 +17,8 @@ async def get_my_wallet(request: Request) -> JSONResponse:
     user = get_user(request)
     if not user:
         raise ApiError(status.UNAUTHORIZED, "Unauthorized")
-    result = await WalletService.get_my_wallet(user)
+    currency_filter = request.query_params.get("currency")
+    result = await WalletService.get_my_wallet(user, currency_filter=currency_filter)
     return send_response(
         {
             "statusCode": 200,
@@ -246,6 +247,92 @@ async def admin_get_config(request: Request) -> JSONResponse:
 
 
 @catch_async
+async def submit_withdraw(request: Request) -> JSONResponse:
+    user = get_user(request)
+    if not user:
+        raise ApiError(status.UNAUTHORIZED, "Unauthorized")
+    ip_address = get_trusted_client_ip(request)
+    result = await WalletService.submit_withdraw(user, await get_body(request), ip_address)
+    return send_response(
+        {
+            "statusCode": 201,
+            "success": True,
+            "message": "bKash withdrawal request submitted",
+            "data": result,
+        }
+    )
+
+
+@catch_async
+async def cancel_withdraw(request: Request) -> JSONResponse:
+    user = get_user(request)
+    if not user:
+        raise ApiError(status.UNAUTHORIZED, "Unauthorized")
+    req_id = request.path_params.get("id", "")
+    result = await WalletService.cancel_withdraw(user, req_id)
+    return send_response(
+        {
+            "statusCode": 200,
+            "success": True,
+            "message": "Withdrawal request cancelled and refunded",
+            "data": result,
+        }
+    )
+
+
+@catch_async
+async def admin_list_withdraws(request: Request) -> JSONResponse:
+    result = await WalletService.admin_list_withdraws(dict(request.query_params))
+    return send_response(
+        {
+            "statusCode": 200,
+            "success": True,
+            "message": "Withdraw requests retrieved successfully",
+            "data": result["data"],
+            "meta": result["meta"],
+        }
+    )
+
+
+@catch_async
+async def admin_approve_withdraw(request: Request) -> JSONResponse:
+    admin = get_user(request)
+    if not admin:
+        raise ApiError(status.UNAUTHORIZED, "Unauthorized")
+    req_id = request.path_params.get("id", "")
+    result = await WalletService.admin_approve_withdraw(
+        admin, req_id, await get_body(request)
+    )
+    return send_response(
+        {
+            "statusCode": 200,
+            "success": True,
+            "message": "Withdraw request approved",
+            "data": result,
+        }
+    )
+
+
+@catch_async
+async def admin_reject_withdraw(request: Request) -> JSONResponse:
+    admin = get_user(request)
+    if not admin:
+        raise ApiError(status.UNAUTHORIZED, "Unauthorized")
+    req_id = request.path_params.get("id", "")
+    result = await WalletService.admin_reject_withdraw(
+        admin, req_id, await get_body(request)
+    )
+    return send_response(
+        {
+            "statusCode": 200,
+            "success": True,
+            "message": "Withdraw request rejected and refunded",
+            "data": result,
+        }
+    )
+
+
+@catch_async
 async def admin_update_config(request: Request) -> JSONResponse:
     admin = get_user(request)
     if not admin:
@@ -262,7 +349,7 @@ async def admin_update_config(request: Request) -> JSONResponse:
         {
             "statusCode": 200,
             "success": True,
-            "message": "Top-up bKash number updated",
+            "message": "Wallet configuration updated",
             "data": result,
         }
     )
@@ -271,12 +358,17 @@ async def admin_update_config(request: Request) -> JSONResponse:
 class WalletController:
     get_my_wallet = staticmethod(get_my_wallet)
     submit_topup = staticmethod(submit_topup)
+    submit_withdraw = staticmethod(submit_withdraw)
+    cancel_withdraw = staticmethod(cancel_withdraw)
     admin_list_topups = staticmethod(admin_list_topups)
     admin_approve_topup = staticmethod(admin_approve_topup)
     admin_reject_topup = staticmethod(admin_reject_topup)
     admin_reopen_topup = staticmethod(admin_reopen_topup)
     admin_reverse_topup = staticmethod(admin_reverse_topup)
     admin_reassign_topup = staticmethod(admin_reassign_topup)
+    admin_list_withdraws = staticmethod(admin_list_withdraws)
+    admin_approve_withdraw = staticmethod(admin_approve_withdraw)
+    admin_reject_withdraw = staticmethod(admin_reject_withdraw)
     admin_adjust_balance = staticmethod(admin_adjust_balance)
     admin_list_bans = staticmethod(admin_list_bans)
     admin_create_ban = staticmethod(admin_create_ban)

@@ -66,6 +66,16 @@ router.add_api_route(
     ],
     summary="Claim today's daily Sparks bonus",
 )
+router.add_api_route(
+    "/promo/status",
+    ReferralController.get_promo_status,
+    methods=["GET"],
+    dependencies=[
+        Depends(auth(config.auth_level.user)),
+        Depends(referral_check_limiter),
+    ],
+    summary="Get Home promotional Sparks config and today's progress",
+)
 
 # Admin Rewards Routes (/api/v1/admin/rewards)
 admin_only = [Depends(auth(config.auth_level.admin))]
@@ -161,4 +171,21 @@ admin_router.add_api_route(
         Depends(validate_request(ReferralValidation.restore_streak)),
     ],
     summary="Restore user daily streak or grant freeze credits",
+)
+admin_router.add_api_route(
+    "/promo/config",
+    ReferralController.admin_get_promo_cfg,
+    methods=["GET"],
+    dependencies=admin_only,
+    summary="Get Home promotional Sparks configuration and today's stats",
+)
+admin_router.add_api_route(
+    "/promo/config",
+    ReferralController.admin_patch_promo_cfg,
+    methods=["PATCH"],
+    dependencies=[
+        *admin_only,
+        Depends(validate_request(ReferralValidation.update_promo_config)),
+    ],
+    summary="Update or toggle Home promotional Sparks configuration",
 )

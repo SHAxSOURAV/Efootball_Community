@@ -2,10 +2,12 @@
 
 import re
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from src.app.module.user.user_validation import validate_cloudinary_image_url
+from src.config import config
 from src.util.text_validators import reject_emojis
 
 _DEVICE_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{4,128}$")
@@ -27,7 +29,9 @@ class CreateGiveawayBody(BaseModel):
     prizeSummary: str = Field(..., min_length=2, max_length=200)
     efootballId: str | None = Field(default=None, max_length=64)
     gameplanScreenshot: str | None = None
-    entryPriceSparks: int = Field(default=1, ge=0, le=10000)
+    currencyMode: Literal["sparks_and_coin", "coin_only"] = "sparks_and_coin"
+    entryPriceSparks: int = Field(default=10, ge=0, le=100000)
+    entryPriceCoins: int | None = Field(default=None, ge=0, le=10000)
     maxEntriesPerUser: int | None = Field(default=None, ge=1, le=100000)
     maxEntriesPerRequest: int = Field(default=100, ge=1, le=100)
     winnerCount: int = Field(default=1, ge=1, le=20)
@@ -68,6 +72,31 @@ class CreateGiveawayBody(BaseModel):
             and self.maxEntriesPerRequest > self.maxEntriesPerUser
         ):
             self.maxEntriesPerRequest = self.maxEntriesPerUser
+
+        sparks_per_coin = max(1, config.coin.sparks_per_coin)
+        if self.currencyMode == "coin_only":
+            if self.entryPriceCoins is None or self.entryPriceCoins < 1:
+                raise ValueError(
+                    "COIN-only giveaways require entryPriceCoins >= 1"
+                )
+            self.entryPriceSparks = 0
+        else:
+            if self.entryPriceSparks == 0:
+                if self.entryPriceCoins is not None and self.entryPriceCoins > 0:
+                    self.entryPriceSparks = self.entryPriceCoins * sparks_per_coin
+                else:
+                    self.entryPriceCoins = 0
+            else:
+                if self.entryPriceSparks % sparks_per_coin != 0:
+                    raise ValueError(
+                        f"entryPriceSparks must be a multiple of {sparks_per_coin} (1 {config.coin.coin_name} = {sparks_per_coin} {config.coin.sparks_name})"
+                    )
+                derived_coins = self.entryPriceSparks // sparks_per_coin
+                if self.entryPriceCoins is not None and self.entryPriceCoins != derived_coins:
+                    raise ValueError(
+                        f"entryPriceCoins must equal entryPriceSparks / {sparks_per_coin} ({derived_coins})"
+                    )
+                self.entryPriceCoins = derived_coins
         return self
 
 
@@ -84,7 +113,9 @@ class UpdateGiveawayBody(BaseModel):
     prizeSummary: str | None = Field(default=None, min_length=2, max_length=200)
     efootballId: str | None = Field(default=None, max_length=64)
     gameplanScreenshot: str | None = None
-    entryPriceSparks: int | None = Field(default=None, ge=0, le=10000)
+    currencyMode: Literal["sparks_and_coin", "coin_only"] | None = None
+    entryPriceSparks: int | None = Field(default=None, ge=0, le=100000)
+    entryPriceCoins: int | None = Field(default=None, ge=0, le=10000)
     maxEntriesPerUser: int | None = Field(default=None, ge=1, le=100000)
     clearMaxEntriesPerUser: bool = False
     maxEntriesPerRequest: int | None = Field(default=None, ge=1, le=100)
@@ -116,6 +147,7 @@ class EnterGiveawayBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     entryCount: int = Field(default=1, ge=1, le=100)
+    payWith: Literal["SPARKS", "COIN"] = "SPARKS"
     idempotencyKey: str = Field(..., min_length=8, max_length=64)
     deviceId: str | None = Field(default=None, max_length=128)
     userEfootballId: str | None = Field(default=None, max_length=64)
@@ -130,6 +162,18 @@ class EnterGiveawayBody(BaseModel):
         if isinstance(v, str) and v.strip().isdigit():
             return int(v.strip())
         raise ValueError("entryCount must be a whole integer")
+
+    @field_validator("payWith", mode="before")
+    @classmethod
+    def normalize_pay_with(cls, v: object) -> str:
+        if v is None:
+            return "SPARKS"
+        if not isinstance(v, str):
+            raise ValueError("payWith must be SPARKS or COIN")
+        cleaned = v.strip().upper()
+        if cleaned not in ("SPARKS", "COIN"):
+            raise ValueError("payWith must be SPARKS or COIN")
+        return cleaned
 
     @field_validator("idempotencyKey")
     @classmethod

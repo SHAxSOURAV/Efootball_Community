@@ -64,7 +64,7 @@ async def get_or_create_referral_config() -> dict[str, Any]:
                 "endAt": None,
                 "referrerRewardSparks": 5,
                 "inviteeRewardSparks": 2,
-                "requireFirstAction": "none",
+                "requireFirstAction": "daily_claim",
                 "maxRewardedPerUserDaily": 10,
                 "maxRewardedPerUserTotal": 100,
                 "maxSignupsPerDevice": 2,
@@ -138,7 +138,13 @@ async def register_referral_on_signup(
             "isBlocked": {"$ne": True},
             "isActive": True,
         },
-        {"_id": 1, "referredByAuthId": 1, "role": 1},
+        {
+            "_id": 1,
+            "referredByAuthId": 1,
+            "role": 1,
+            "signupDeviceId": 1,
+            "signupIp": 1,
+        },
     )
     if not referrer:
         raise ApiError(status.BAD_REQUEST, "Invalid referral code")
@@ -160,12 +166,27 @@ async def register_referral_on_signup(
     if dup_auth:
         fraud_flags.append("DUPLICATE_CANONICAL_EMAIL")
 
-    if device_id:
+    prior_ref = await ref_col.find_one(
+        {"canonicalEmail": canonical_email, "inviteeAuthId": {"$ne": invitee_auth_oid}},
+        {"_id": 1},
+    )
+    if prior_ref:
+        fraud_flags.append("REFERRED_ON_DELETED_ACCOUNT")
+
+    if not device_id:
+        fraud_flags.append("MISSING_DEVICE_ID")
+    else:
+        referrer_dev = str(referrer.get("signupDeviceId") or "").strip()
+        if referrer_dev and referrer_dev == device_id:
+            fraud_flags.append("SAME_DEVICE_AS_REFERRER")
         dev_count = await ref_col.count_documents({"deviceId": device_id})
         if dev_count >= int(cfg.get("maxSignupsPerDevice") or 2):
             fraud_flags.append("DEVICE_CAP_EXCEEDED")
 
     if ip_address and ip_address != "unknown":
+        referrer_ip = str(referrer.get("signupIp") or "").strip()
+        if referrer_ip and referrer_ip != "unknown" and referrer_ip == ip_address:
+            fraud_flags.append("SAME_IP_AS_REFERRER")
         hour_ago = now - timedelta(hours=1)
         ip_count = await ref_col.count_documents(
             {"ipAddress": ip_address, "createdAt": {"$gte": hour_ago}}
@@ -282,6 +303,7 @@ async def _reward_referral_pair(
                 auth_oid=referrer_auth_oid,
                 user_oid=referrer_user["_id"],
                 ledger_type="REFERRAL_REWARD",
+                currency="SPARKS",
                 amount=ref_reward,
                 reference_id=str(ref_oid),
                 idempotency_key=f"referral_ref:{ref_oid}",
@@ -296,6 +318,7 @@ async def _reward_referral_pair(
                 auth_oid=invitee_auth_oid,
                 user_oid=invitee_user["_id"],
                 ledger_type="REFERRAL_REWARD",
+                currency="SPARKS",
                 amount=inv_reward,
                 reference_id=str(ref_oid),
                 idempotency_key=f"referral_inv:{ref_oid}",
@@ -347,7 +370,7 @@ async def confirm_referral_if_eligible(
     set_fields: dict[str, Any] = {"updatedAt": now}
     if trigger_event == "verified" and not ref_doc.get("verifiedAt"):
         set_fields["verifiedAt"] = now
-    if trigger_event in ("daily_claim", "giveaway_entry") and not ref_doc.get(
+    if trigger_event in ("daily_claim", "giveaway_entry", "post_create") and not ref_doc.get(
         "firstActionAt"
     ):
         set_fields["firstActionAt"] = now
@@ -620,6 +643,7 @@ async def admin_clawback_referral(
                     auth_oid=doc["referrerAuthId"],
                     user_oid=referrer_user["_id"],
                     ledger_type="REFERRAL_CLAWBACK",
+                    currency="SPARKS",
                     amount=-ref_amt,
                     reference_id=str(ref_oid),
                     idempotency_key=f"referral_claw_ref:{ref_oid}",
@@ -636,6 +660,7 @@ async def admin_clawback_referral(
                     auth_oid=doc["inviteeAuthId"],
                     user_oid=invitee_user["_id"],
                     ledger_type="REFERRAL_CLAWBACK",
+                    currency="SPARKS",
                     amount=-inv_amt,
                     reference_id=str(ref_oid),
                     idempotency_key=f"referral_claw_inv:{ref_oid}",

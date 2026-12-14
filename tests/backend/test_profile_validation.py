@@ -54,3 +54,11 @@ def test_update_profile_accepts_valid_payload() -> None:
     )
     assert body.favoriteFormation == "3-3-2-2"
     assert body.playStyle == "QUICK_COUNTER"
+
+
+def test_update_profile_name_max_24_chars() -> None:
+    ok = UpdateProfileBody.model_validate({"name": "A" * 24})
+    assert ok.name == "A" * 24
+
+    with pytest.raises(ValidationError):
+        UpdateProfileBody.model_validate({"name": "A" * 25})

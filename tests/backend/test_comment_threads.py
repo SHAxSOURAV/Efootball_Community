@@ -109,6 +109,10 @@ async def test_reply_to_reply_flattens_to_root_parent_and_increments_counts() ->
             new=AsyncMock(),
         ),
         patch(
+            "src.app.module.post.post_service.award_post_comment_sparks",
+            new=AsyncMock(return_value=0),
+        ),
+        patch(
             "src.app.module.post.post_service.fire_and_forget",
             side_effect=lambda c: bg_tasks.append(asyncio.create_task(c)),
         ),
@@ -244,6 +248,10 @@ async def test_delete_comment_allows_post_owner_and_cascades_replies() -> None:
         patch(
             "src.app.module.post.post_service.invalidate_activity_summary",
             new=AsyncMock(),
+        ),
+        patch(
+            "src.app.module.post.post_service.award_post_comment_sparks",
+            new=AsyncMock(return_value=0),
         ),
         patch(
             "src.app.module.post.post_service.fire_and_forget",

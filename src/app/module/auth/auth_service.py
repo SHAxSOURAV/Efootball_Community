@@ -99,10 +99,12 @@ async def registration_account(
     canonical_email = await validate_signup_email_guard(email)
     raw_name = payload.get("name")
     if isinstance(raw_name, str) and raw_name.strip():
-        reject_emojis(raw_name.strip(), "Name")
-    name = (raw_name.strip() if isinstance(raw_name, str) else "") or email.split("@")[
-        0
-    ]
+        cleaned_name = reject_emojis(raw_name.strip(), "Name")
+        if len(cleaned_name) > 24:
+            raise ApiError(status.BAD_REQUEST, "Full name must be at most 24 characters")
+        name = cleaned_name
+    else:
+        name = (email.split("@")[0][:24].strip()) or "Player"
     referral_code = (
         str(payload["referralCode"]).strip().upper()
         if payload.get("referralCode")
@@ -368,6 +370,13 @@ async def activate_account(
         except Exception as exc:
             error_logger.error(f"Post-activation referral hook error: {exc}")
 
+    if auth.role in (EnumUserRole.ADMIN, EnumUserRole.SUPER_ADMIN):
+        raise ApiError(
+            status.FORBIDDEN,
+            "Admin accounts cannot sign in to the mobile app. Please use the admin dashboard.",
+            code="ADMIN_APP_LOGIN_BLOCKED",
+        )
+
     result = await _account_detail(auth)
     if not result:
         raise ApiError(status.NOT_FOUND, "Account detail not found")
@@ -385,8 +394,13 @@ async def activate_account(
     return {**tokens, "sessionId": str(session.id)}
 
 
-async def login_account(
-    payload: dict[str, Any], ip: str = "unknown", user_agent: str = ""
+async def _authenticate_and_issue_session(
+    payload: dict[str, Any],
+    ip: str = "unknown",
+    user_agent: str = "",
+    *,
+    allow_admin: bool = False,
+    require_admin: bool = False,
 ) -> dict[str, Any]:
     email = payload["email"].strip().lower()
     password = payload["password"]
@@ -463,6 +477,19 @@ async def login_account(
     if auth.isBlocked:
         raise ApiError(status.FORBIDDEN, "You are blocked. Contact support")
 
+    is_admin_role = auth.role in (EnumUserRole.ADMIN, EnumUserRole.SUPER_ADMIN)
+    if require_admin and not is_admin_role:
+        raise ApiError(
+            status.FORBIDDEN,
+            "Admin or Super Admin privileges are required.",
+        )
+    if not allow_admin and is_admin_role:
+        raise ApiError(
+            status.FORBIDDEN,
+            "Admin accounts cannot sign in to the mobile app. Please use the admin dashboard.",
+            code="ADMIN_APP_LOGIN_BLOCKED",
+        )
+
     was_soft_deleted = bool(getattr(auth, "isDeleted", False))
     if was_soft_deleted:
         # Signing in cancels the scheduled 30-day deletion and reactivates account
@@ -488,7 +515,9 @@ async def login_account(
         )
     elif not auth.isActive:
         raise ApiError(
-            status.BAD_REQUEST, "Please activate your account then try to login"
+            status.BAD_REQUEST,
+            "Please activate your account then try to login",
+            code="ACCOUNT_NOT_ACTIVATED",
         )
 
     result = await _account_detail(auth)
@@ -514,6 +543,22 @@ async def login_account(
         "isSoftDeleted": was_soft_deleted,
         **reconsent,
     }
+
+
+async def login_account(
+    payload: dict[str, Any], ip: str = "unknown", user_agent: str = ""
+) -> dict[str, Any]:
+    return await _authenticate_and_issue_session(
+        payload, ip=ip, user_agent=user_agent, allow_admin=False, require_admin=False
+    )
+
+
+async def admin_login_account(
+    payload: dict[str, Any], ip: str = "unknown", user_agent: str = ""
+) -> dict[str, Any]:
+    return await _authenticate_and_issue_session(
+        payload, ip=ip, user_agent=user_agent, allow_admin=True, require_admin=True
+    )
 
 
 async def forgot_pass(payload: dict[str, Any]) -> None:
@@ -646,6 +691,13 @@ async def reset_password(
         )
         # Invalidate all active sessions across devices when password changes
         await SessionService.revoke_all_user_sessions(auth.id)
+
+    if auth.role in (EnumUserRole.ADMIN, EnumUserRole.SUPER_ADMIN):
+        raise ApiError(
+            status.FORBIDDEN,
+            "Admin accounts cannot sign in to the mobile app. Please use the admin dashboard.",
+            code="ADMIN_APP_LOGIN_BLOCKED",
+        )
 
     result = await _account_detail(auth)
     if not result:
@@ -835,6 +887,7 @@ class AuthService:
     delete_me = staticmethod(delete_me)
     registration_account = staticmethod(registration_account)
     login_account = staticmethod(login_account)
+    admin_login_account = staticmethod(admin_login_account)
     google_sign_in = staticmethod(google_sign_in)
     apple_sign_in = staticmethod(apple_sign_in)
     change_password = staticmethod(change_password)

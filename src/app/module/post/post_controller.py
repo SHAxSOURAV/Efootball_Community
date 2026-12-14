@@ -5,7 +5,7 @@ from src.app.module.post.post_service import PostService
 from src.error.api_error import ApiError
 from src.util.catch_async import catch_async
 from src.util.http_status import status
-from src.util.request_body import get_body, get_user
+from src.util.request_body import get_body, get_trusted_client_ip, get_user
 from src.util.send_response import send_response
 
 
@@ -32,7 +32,9 @@ async def create_post(request: Request) -> JSONResponse:
     if not user:
         raise ApiError(status.UNAUTHORIZED, "Unauthorized")
 
-    result = await PostService.create_post(user, await get_body(request))
+    result = await PostService.create_post(
+        user, await get_body(request), ip_address=get_trusted_client_ip(request)
+    )
     return send_response(
         {
             "statusCode": 201,
@@ -132,7 +134,9 @@ async def toggle_like(request: Request) -> JSONResponse:
         raise ApiError(status.UNAUTHORIZED, "Unauthorized")
 
     post_id = request.path_params.get("id", "")
-    result = await PostService.toggle_like(user, post_id)
+    result = await PostService.toggle_like(
+        user, post_id, ip_address=get_trusted_client_ip(request)
+    )
     return send_response(
         {
             "statusCode": 200,
@@ -186,7 +190,12 @@ async def add_comment(request: Request) -> JSONResponse:
         raise ApiError(status.UNAUTHORIZED, "Unauthorized")
 
     post_id = request.path_params.get("id", "")
-    result = await PostService.add_comment(user, post_id, await get_body(request))
+    result = await PostService.add_comment(
+        user,
+        post_id,
+        await get_body(request),
+        ip_address=get_trusted_client_ip(request),
+    )
     return send_response(
         {
             "statusCode": 201,

@@ -31,6 +31,14 @@ from src.app.module.manage.manage_model import (
     PrivacyPolicy,
     TermsConditions,
 )
+from src.app.module.marketplace.marketplace_model import (
+    MarketplaceListing,
+    MarketplaceMessage,
+    MarketplaceOffer,
+    MarketplaceOrder,
+    MarketplaceReview,
+    MarketplaceThread,
+)
 from src.app.module.notification.admin_notification_model import AdminNotification
 from src.app.module.notification.notification_model import Notification
 from src.app.module.payment.payment_model import Payment
@@ -46,11 +54,16 @@ from src.app.module.referral.daily_bonus_model import (
     DailyBonusConfig,
     DailyBonusState,
 )
+from src.app.module.referral.promo_sparks_model import (
+    PromoRewardEvent,
+    PromoSparksConfig,
+)
 from src.app.module.referral.referral_model import (
     DisposableEmailDomain,
     Referral,
     ReferralConfig,
 )
+from src.app.module.release.release_model import AppRelease
 from src.app.module.review.review_model import Review
 from src.app.module.room.room_model import MatchRoom, RoomCopy
 from src.app.module.subscription.subscription_model import Subscription
@@ -62,6 +75,7 @@ from src.app.module.wallet.wallet_model import (
     TopUpRequest,
     Wallet,
     WalletConfig,
+    WithdrawRequest,
 )
 from src.config import config
 
@@ -100,6 +114,7 @@ DOCUMENT_MODELS = [
     Wallet,
     WalletConfig,
     TopUpRequest,
+    WithdrawRequest,
     CoinLedger,
     CoinBan,
     Chat,
@@ -114,6 +129,15 @@ DOCUMENT_MODELS = [
     DailyBonusConfig,
     DailyBonusState,
     DailyBonusClaim,
+    PromoSparksConfig,
+    PromoRewardEvent,
+    AppRelease,
+    MarketplaceListing,
+    MarketplaceThread,
+    MarketplaceMessage,
+    MarketplaceOffer,
+    MarketplaceOrder,
+    MarketplaceReview,
 ]
 
 client: AsyncMongoClient | None = None

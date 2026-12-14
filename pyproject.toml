@@ -29,6 +29,7 @@ dependencies = [
     "aioboto3>=15.5.0",
     "sentry-sdk[fastapi]>=2.73.0",
     "dnspython>=2.9.0",
+    "typesense>=2.2.0",
 ]
 
 [project.optional-dependencies]

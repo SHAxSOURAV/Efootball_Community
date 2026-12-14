@@ -16,6 +16,10 @@ from src.app.module.post.post_utils import (
     _resolve_author_summary,
     _serialize_post,
 )
+from src.app.module.referral.promo_sparks_service import (
+    award_post_like_sparks,
+    clawback_promo_rewards_for_post,
+)
 from src.app.module.user.author_sync_service import hydrate_posts_authors
 from src.app.module.user.user_model import User
 from src.app.module.user.user_social_service import invalidate_activity_summary
@@ -251,6 +255,11 @@ async def admin_delete_post(post_id: str, permanent: bool = False) -> None:
             {"_id": oid},
             {"$set": {"isDeleted": True, "deletedAt": utcnow(), "updatedAt": utcnow()}},
         )
+    fire_and_forget(
+        clawback_promo_rewards_for_post(
+            str(oid), by_admin=True, reason="Post removed by admin"
+        )
+    )
     fire_and_forget(invalidate_activity_summary(str(existing["authorId"])))
     fire_and_forget(
         _notify_post_moderation(str(existing["authorId"]), str(oid), removed=True)
@@ -278,7 +287,9 @@ async def admin_restore_post(post_id: str) -> dict[str, Any]:
     return _serialize_post(restored, include_moderation=True)
 
 
-async def toggle_like(user_data: AuthUserPayload, post_id: str) -> dict[str, Any]:
+async def toggle_like(
+    user_data: AuthUserPayload, post_id: str, ip_address: str = "unknown"
+) -> dict[str, Any]:
     oid = _oid(post_id)
     post_col = Post.get_pymongo_collection()
     existing = await post_col.find_one({"_id": oid, "isDeleted": {"$ne": True}})
@@ -323,6 +334,14 @@ async def toggle_like(user_data: AuthUserPayload, post_id: str) -> dict[str, Any
             fire_and_forget(
                 _notify_post_like(
                     str(user_oid), str(existing["authorId"]), str(oid), existing
+                )
+            )
+            fire_and_forget(
+                award_post_like_sparks(
+                    liker_auth_id=str(user_oid),
+                    post_author_auth_id=str(existing["authorId"]),
+                    post_id=str(oid),
+                    ip_address=ip_address,
                 )
             )
         count = int((updated or existing).get("likeCount") or 0)

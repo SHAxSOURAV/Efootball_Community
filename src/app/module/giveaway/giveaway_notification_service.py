@@ -30,8 +30,17 @@ def _active_player_filter() -> dict[str, Any]:
 def _build_launch_copy(giveaway: dict[str, Any]) -> tuple[str, str]:
     title_raw = str(giveaway.get("title") or "New Giveaway").strip()
     prize_raw = str(giveaway.get("prizeSummary") or "Exclusive Rewards").strip()
-    price = int(giveaway.get("entryPriceSparks") or 0)
-    entry_label = "Free entry" if price <= 0 else f"{price} Sparks/entry"
+    mode = str(giveaway.get("currencyMode") or "sparks_and_coin")
+    price_sparks = int(giveaway.get("entryPriceSparks") or 0)
+    price_coins = int(giveaway.get("entryPriceCoins") or 0)
+    if mode == "coin_only":
+        entry_label = "Free entry" if price_coins <= 0 else f"{price_coins} COIN/entry"
+    elif price_sparks <= 0:
+        entry_label = "Free entry"
+    elif price_coins > 0:
+        entry_label = f"{price_sparks} Sparks or {price_coins} COIN/entry"
+    else:
+        entry_label = f"{price_sparks} Sparks/entry"
     title = f"New Giveaway: {title_raw}"
     message = f"Win {prize_raw}! {entry_label} — tap to enter now."
     return title[:120], message[:240]

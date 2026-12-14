@@ -20,6 +20,7 @@ from src.app.module.referral.referral_service import confirm_referral_if_eligibl
 from src.app.module.user.user_model import User
 from src.app.module.wallet.wallet_ledger_service import (
     apply_wallet_ledger_mutation,
+    resolve_wallet_balances,
     run_in_transaction,
 )
 from src.app.module.wallet.wallet_model import Wallet
@@ -139,8 +140,18 @@ async def get_daily_bonus_status(
         .sort([("createdAt", -1)])
         .limit(14)
         .to_list(length=14),
-        Wallet.get_pymongo_collection().find_one({"authId": auth_oid}, {"balance": 1}),
+        Wallet.get_pymongo_collection().find_one(
+            {"authId": auth_oid},
+            {
+                "coinBalance": 1,
+                "sparksBalance": 1,
+                "balance": 1,
+                "withdrawableBalance": 1,
+                "bonusBalance": 1,
+            },
+        ),
     )
+    coin_bal, sparks_bal = resolve_wallet_balances(wallet)
 
     claimed_today = today_claim is not None
     global_freezes = set(cfg.get("globalFreezeDates") or [])
@@ -175,7 +186,8 @@ async def get_daily_bonus_status(
         "freezeCredits": int((state or {}).get("freezeCredits") or 0),
         "totalClaimedDays": int((state or {}).get("totalClaimedDays") or 0),
         "totalSparksEarned": int((state or {}).get("totalSparksEarned") or 0),
-        "walletBalance": int((wallet or {}).get("balance") or 0),
+        "coinBalance": coin_bal,
+        "sparksBalance": sparks_bal,
         "recentClaims": serialize(recent_claims),
     }
 
@@ -221,12 +233,13 @@ async def claim_daily_bonus(
             now = now_utc or utcnow()
 
             ledger_id_str: str | None = None
-            new_balance = 0
+            new_sparks_balance = 0
             if reward_sparks > 0:
                 ledger_doc, _ = await apply_wallet_ledger_mutation(
                     auth_oid=auth_oid,
                     user_oid=user_oid,
                     ledger_type="DAILY_BONUS",
+                    currency="SPARKS",
                     amount=reward_sparks,
                     reference_id=f"daily_bonus:{today_str}",
                     idempotency_key=f"daily_bonus:{auth_oid}:{today_str}",
@@ -237,12 +250,20 @@ async def claim_daily_bonus(
                     session=session,
                 )
                 ledger_id_str = str(ledger_doc["_id"])
-                new_balance = int(ledger_doc["balanceAfter"])
+                new_sparks_balance = int(ledger_doc["balanceAfter"])
             else:
                 w = await Wallet.get_pymongo_collection().find_one(
-                    {"authId": auth_oid}, {"balance": 1}, session=session
+                    {"authId": auth_oid},
+                    {
+                        "coinBalance": 1,
+                        "sparksBalance": 1,
+                        "balance": 1,
+                        "withdrawableBalance": 1,
+                        "bonusBalance": 1,
+                    },
+                    session=session,
                 )
-                new_balance = int((w or {}).get("balance") or 0)
+                _, new_sparks_balance = resolve_wallet_balances(w)
 
             claim_doc: dict[str, Any] = {
                 "authId": auth_oid,
@@ -302,7 +323,7 @@ async def claim_daily_bonus(
                 "state": serialize(updated_state),
                 "rewardSparks": reward_sparks,
                 "streakDay": next_streak,
-                "walletBalance": new_balance,
+                "sparksBalance": new_sparks_balance,
             }
 
         res = await run_in_transaction(_tx)

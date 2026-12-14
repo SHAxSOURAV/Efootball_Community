@@ -30,6 +30,7 @@ from src.app.module.wallet.wallet_ledger_service import (
     apply_wallet_ledger_mutation,
     run_in_transaction,
 )
+from src.config import config
 from src.error.api_error import ApiError
 from src.types.auth_types import AuthUserPayload
 from src.util.base_document import utcnow
@@ -113,6 +114,7 @@ async def create_giveaway(
         "totalEntries": 0,
         "uniqueParticipants": 0,
         "totalSparksSpent": 0,
+        "totalCoinsSpent": 0,
         "nextTicketSeq": 1,
         "entriesFreezeHash": None,
         "launchNotifSentAt": None,
@@ -163,6 +165,54 @@ async def update_giveaway(
     new_end = updates.get("endAt", existing["endAt"])
     if new_end <= new_start:
         raise ApiError(status.BAD_REQUEST, "endAt must be after startAt")
+
+    if int(existing.get("totalEntries") or 0) > 0 and (
+        "currencyMode" in updates
+        or "entryPriceSparks" in updates
+        or "entryPriceCoins" in updates
+    ):
+        raise ApiError(
+            status.CONFLICT,
+            "Cannot modify giveaway pricing or currencyMode after entries have been submitted",
+        )
+
+    sparks_per_coin = max(1, config.coin.sparks_per_coin)
+    next_mode = str(updates.get("currencyMode") or existing.get("currencyMode") or "sparks_and_coin")
+    next_sparks = int(
+        updates["entryPriceSparks"]
+        if "entryPriceSparks" in updates
+        else existing.get("entryPriceSparks") or 0
+    )
+    next_coins = (
+        int(updates["entryPriceCoins"])
+        if "entryPriceCoins" in updates
+        else existing.get("entryPriceCoins")
+    )
+    if (
+        "currencyMode" in updates
+        or "entryPriceSparks" in updates
+        or "entryPriceCoins" in updates
+    ):
+        if next_mode == "coin_only":
+            if next_coins is None or int(next_coins) < 1:
+                raise ApiError(
+                    status.BAD_REQUEST,
+                    "COIN-only giveaways require entryPriceCoins >= 1",
+                )
+            updates["entryPriceSparks"] = 0
+            updates["entryPriceCoins"] = int(next_coins)
+        else:
+            if next_sparks == 0:
+                updates["entryPriceSparks"] = 0
+                updates["entryPriceCoins"] = 0
+            else:
+                if next_sparks % sparks_per_coin != 0:
+                    raise ApiError(
+                        status.BAD_REQUEST,
+                        f"entryPriceSparks must be a multiple of {sparks_per_coin}",
+                    )
+                updates["entryPriceSparks"] = next_sparks
+                updates["entryPriceCoins"] = next_sparks // sparks_per_coin
 
     now = utcnow()
     updates["updatedBy"] = admin_oid
@@ -295,30 +345,86 @@ async def cancel_giveaway_and_refund(
             .to_list(length=100000)
         )
 
-        refunded_users: dict[str, int] = {}
+        refunded_users: dict[str, dict[str, int]] = {}
         refund_count = 0
         total_refunded_sparks = 0
+        total_refunded_coins = 0
+        sparks_per_coin = max(1, config.coin.sparks_per_coin)
 
         for e in entries:
-            cost = int(e.get("totalCostSparks") or 0)
-            if cost > 0:
+            paid_cur = e.get("paidCurrency")
+            paid_amt = int(e.get("paidAmount") or 0)
+            uid_str = str(e["userId"])
+
+            if paid_cur in ("COIN", "SPARKS") and paid_amt > 0:
                 await apply_wallet_ledger_mutation(
                     auth_oid=e["authId"],
                     user_oid=e["userId"],
                     ledger_type="GIVEAWAY_REFUND",
-                    amount=cost,
+                    currency="COIN" if paid_cur == "COIN" else "SPARKS",
+                    amount=paid_amt,
                     reference_id=str(giveaway_oid),
                     idempotency_key=f"giveaway_refund:{e['_id']}",
-                    note=f"Giveaway cancelled refund: {existing['title']} ({reason})",
+                    note=f"Giveaway cancelled refund ({paid_cur}): {existing['title']} ({reason})",
                     performed_by=admin_oid,
                     check_ban=False,
                     require_unfrozen=False,
                     session=session,
                 )
                 refund_count += 1
-                total_refunded_sparks += cost
-                uid_str = str(e["userId"])
-                refunded_users[uid_str] = refunded_users.get(uid_str, 0) + cost
+                user_totals = refunded_users.setdefault(uid_str, {"COIN": 0, "SPARKS": 0})
+                user_totals[paid_cur] += paid_amt
+                if paid_cur == "COIN":
+                    total_refunded_coins += paid_amt
+                else:
+                    total_refunded_sparks += paid_amt
+            else:
+                # Legacy entry fallback
+                cost = int(e.get("totalCostSparks") or 0)
+                if cost > 0:
+                    b_used = int(e.get("bonusSparksUsed") or 0)
+                    w_used = int(e.get("withdrawableSparksUsed") or 0)
+                    if b_used + w_used != cost:
+                        b_used = cost
+                        w_used = 0
+                    c_refund = w_used // sparks_per_coin
+                    s_refund = b_used + (w_used % sparks_per_coin)
+                    user_totals = refunded_users.setdefault(uid_str, {"COIN": 0, "SPARKS": 0})
+                    if c_refund > 0:
+                        await apply_wallet_ledger_mutation(
+                            auth_oid=e["authId"],
+                            user_oid=e["userId"],
+                            ledger_type="GIVEAWAY_REFUND",
+                            currency="COIN",
+                            amount=c_refund,
+                            reference_id=str(giveaway_oid),
+                            idempotency_key=f"giveaway_refund:{e['_id']}:coin",
+                            note=f"Giveaway cancelled refund (COIN): {existing['title']} ({reason})",
+                            performed_by=admin_oid,
+                            check_ban=False,
+                            require_unfrozen=False,
+                            session=session,
+                        )
+                        total_refunded_coins += c_refund
+                        user_totals["COIN"] += c_refund
+                    if s_refund > 0:
+                        await apply_wallet_ledger_mutation(
+                            auth_oid=e["authId"],
+                            user_oid=e["userId"],
+                            ledger_type="GIVEAWAY_REFUND",
+                            currency="SPARKS",
+                            amount=s_refund,
+                            reference_id=str(giveaway_oid),
+                            idempotency_key=f"giveaway_refund:{e['_id']}:sparks",
+                            note=f"Giveaway cancelled refund (SPARKS): {existing['title']} ({reason})",
+                            performed_by=admin_oid,
+                            check_ban=False,
+                            require_unfrozen=False,
+                            session=session,
+                        )
+                        total_refunded_sparks += s_refund
+                        user_totals["SPARKS"] += s_refund
+                    refund_count += 1
 
             await entry_col.update_one(
                 {"_id": e["_id"]},
@@ -338,6 +444,7 @@ async def cancel_giveaway_and_refund(
             "oldStatus": existing["status"],
             "refundedEntries": refund_count,
             "totalRefundedSparks": total_refunded_sparks,
+            "totalRefundedCoins": total_refunded_coins,
             "refundedUsers": refunded_users,
             "title": existing["title"],
         }
@@ -353,13 +460,20 @@ async def cancel_giveaway_and_refund(
         metadata={
             "refundedEntries": result["refundedEntries"],
             "totalRefundedSparks": result["totalRefundedSparks"],
+            "totalRefundedCoins": result["totalRefundedCoins"],
         },
     )
-    for uid_str, amt in result["refundedUsers"].items():
+    for uid_str, amts in result["refundedUsers"].items():
+        parts = []
+        if amts.get("COIN", 0) > 0:
+            parts.append(f"{amts['COIN']} {config.coin.coin_name}")
+        if amts.get("SPARKS", 0) > 0:
+            parts.append(f"{amts['SPARKS']} {config.coin.sparks_name}")
+        refund_summary = " and ".join(parts) if parts else "0"
         fire_and_forget(
             post_notification(
                 title="Giveaway Cancelled & Refunded",
-                message=f"'{result['title']}' was cancelled. {amt} Sparks have been refunded to your wallet.",
+                message=f"'{result['title']}' was cancelled. {refund_summary} refunded to your wallet.",
                 to_id=uid_str,
                 notification_type=EnumNotificationType.GIVEAWAY,
                 data={"type": "giveaway_refund", "giveawayId": str(giveaway_oid)},

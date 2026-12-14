@@ -1,9 +1,10 @@
-"""Shared ACID Wallet & CoinLedger Mutation Helpers for Giveaway, Referral & Daily Bonus."""
+"""Shared ACID Wallet & Dual-Currency CoinLedger Mutation Helpers (COIN & Sparks)."""
 
 from collections.abc import Awaitable, Callable
 from typing import Any
 
 from bson import ObjectId
+from fastapi import Request
 from pymongo import ReturnDocument
 from pymongo.asynchronous.client_session import AsyncClientSession
 from pymongo.errors import DuplicateKeyError
@@ -11,7 +12,13 @@ from pymongo.errors import DuplicateKeyError
 from src.app.module.admin.admin_model import Admin
 from src.app.module.admin.audit_log_model import AuditLog
 from src.app.module.user.user_model import User
-from src.app.module.wallet.wallet_model import CoinBan, CoinLedger, LedgerType, Wallet
+from src.app.module.wallet.wallet_model import (
+    CoinBan,
+    CoinLedger,
+    CurrencyType,
+    LedgerType,
+    Wallet,
+)
 from src.config import config
 from src.connection.connect_db import get_mongo_client
 from src.error.api_error import ApiError
@@ -20,12 +27,59 @@ from src.util.base_document import utcnow
 from src.util.enum import EnumUserRole
 from src.util.http_status import status
 
+COIN_ONLY_LEDGER_TYPES: frozenset[str] = frozenset(
+    {
+        "TOPUP",
+        "WITHDRAW_REQUEST",
+        "WITHDRAW_REFUND",
+        "REVERSAL",
+        "SPEND",
+        "MARKETPLACE_ESCROW_HOLD",
+        "MARKETPLACE_RELEASE",
+        "MARKETPLACE_REFUND",
+    }
+)
+SPARKS_ONLY_LEDGER_TYPES: frozenset[str] = frozenset(
+    {
+        "DAILY_BONUS",
+        "REFERRAL_REWARD",
+        "REFERRAL_CLAWBACK",
+        "PROMO_POST_REWARD",
+        "PROMO_LIKE_REWARD",
+        "PROMO_COMMENT_REWARD",
+        "PROMO_REWARD_CLAWBACK",
+    }
+)
+DUAL_LEDGER_TYPES: frozenset[str] = frozenset(
+    {
+        "GIVEAWAY_ENTRY",
+        "GIVEAWAY_REFUND",
+        "ADMIN_ADJUSTMENT",
+        "CURRENCY_MIGRATION",
+        "MARKETPLACE_COMPENSATION",
+    }
+)
+
 
 def wallet_oid(value: Any, label: str = "ID") -> ObjectId:
     try:
         return ObjectId(str(value))
     except Exception as exc:
         raise ApiError(status.BAD_REQUEST, f"Invalid {label} format") from exc
+
+
+def get_trusted_client_ip(request: Request) -> str:
+    """Extracts client IP safely using TRUSTED_PROXY_COUNT to prevent X-Forwarded-For spoofing."""
+    peer_ip = request.client.host if request.client else "unknown"
+    proxy_count = config.coin.trusted_proxy_count
+    forwarded = request.headers.get("x-forwarded-for")
+    if proxy_count <= 0 or not forwarded:
+        return peer_ip
+    parts = [p.strip() for p in forwarded.split(",") if p.strip()]
+    if not parts:
+        return peer_ip
+    idx = max(0, len(parts) - proxy_count)
+    return parts[idx]
 
 
 async def resolve_wallet_profile(
@@ -127,11 +181,85 @@ async def get_active_coin_ban_for_auth(
     )
 
 
+def resolve_wallet_balances(wallet_doc: dict[str, Any] | None) -> tuple[int, int]:
+    """Returns `(coinBalance, sparksBalance)`, safely converting legacy un-migrated docs."""
+    if not wallet_doc:
+        return 0, 0
+    raw_coin = wallet_doc.get("coinBalance")
+    raw_sparks = wallet_doc.get("sparksBalance")
+    if raw_coin is not None and raw_sparks is not None:
+        return int(raw_coin), int(raw_sparks)
+
+    # Legacy fallback before one-time migration script runs
+    rate = max(1, config.coin.bdt_per_coin)
+    if wallet_doc.get("withdrawableBalance") is not None or wallet_doc.get("bonusBalance") is not None:
+        old_w = int(wallet_doc.get("withdrawableBalance") or 0)
+        old_b = int(wallet_doc.get("bonusBalance") or 0)
+        return old_w // rate, old_b + (old_w % rate)
+    old_bal = int(wallet_doc.get("balance") or 0)
+    return old_bal // rate, old_bal % rate
+
+
+def validate_ledger_currency(ledger_type: LedgerType, currency: CurrencyType) -> None:
+    """Enforces strict separation: Sparks cannot be topped up/withdrawn; COIN is required for paid flows."""
+    if currency not in ("COIN", "SPARKS"):
+        raise ApiError(status.BAD_REQUEST, f"Invalid currency: {currency}")
+    if ledger_type in COIN_ONLY_LEDGER_TYPES and currency != "COIN":
+        raise ApiError(
+            status.BAD_REQUEST,
+            f"Operation {ledger_type} is only permitted for {config.coin.coin_name}",
+        )
+    if ledger_type in SPARKS_ONLY_LEDGER_TYPES and currency != "SPARKS":
+        raise ApiError(
+            status.BAD_REQUEST,
+            f"Operation {ledger_type} is only permitted for {config.coin.sparks_name}",
+        )
+    if ledger_type not in (COIN_ONLY_LEDGER_TYPES | SPARKS_ONLY_LEDGER_TYPES | DUAL_LEDGER_TYPES):
+        raise ApiError(status.BAD_REQUEST, f"Unsupported ledger type: {ledger_type}")
+
+
+def _currency_label(currency: CurrencyType) -> str:
+    return config.coin.coin_name if currency == "COIN" else config.coin.sparks_name
+
+
+async def ensure_wallet(
+    auth_oid: ObjectId,
+    user_oid: ObjectId,
+    *,
+    session: AsyncClientSession | None = None,
+) -> dict[str, Any]:
+    now = utcnow()
+    doc = await Wallet.get_pymongo_collection().find_one_and_update(
+        {"authId": auth_oid},
+        {
+            "$setOnInsert": {
+                "userId": user_oid,
+                "authId": auth_oid,
+                "coinBalance": 0,
+                "sparksBalance": 0,
+                "isFrozen": False,
+                "freezeReason": None,
+                "isDeleted": False,
+                "deletedAt": None,
+                "createdAt": now,
+                "updatedAt": now,
+            }
+        },
+        upsert=True,
+        return_document=ReturnDocument.AFTER,
+        session=session,
+    )
+    if doc is None:
+        raise ApiError(status.INTERNAL_SERVER_ERROR, "Could not initialize wallet")
+    return doc
+
+
 async def apply_wallet_ledger_mutation(
     *,
     auth_oid: ObjectId,
     user_oid: ObjectId,
     ledger_type: LedgerType,
+    currency: CurrencyType,
     amount: int,
     reference_id: str,
     idempotency_key: str,
@@ -144,13 +272,13 @@ async def apply_wallet_ledger_mutation(
     freeze_on_shortfall: bool = False,
     session: AsyncClientSession | None = None,
 ) -> tuple[dict[str, Any], bool]:
-    """Atomically mutates Wallet.balance and appends an immutable CoinLedger entry.
+    """Atomically mutates Wallet.coinBalance OR Wallet.sparksBalance and appends an immutable CoinLedger entry.
 
     Returns `(ledger_doc, created)` where `created=False` indicates idempotent replay.
-    Must be executed inside a `run_in_transaction` session when combined with other writes.
     """
     if amount == 0:
         raise ApiError(status.BAD_REQUEST, "Ledger mutation amount cannot be zero")
+    validate_ledger_currency(ledger_type, currency)
 
     ledger_col = CoinLedger.get_pymongo_collection()
     existing = await ledger_col.find_one(
@@ -176,35 +304,38 @@ async def apply_wallet_ledger_mutation(
 
     now = utcnow()
     wallet_col = Wallet.get_pymongo_collection()
+    target_field = "coinBalance" if currency == "COIN" else "sparksBalance"
+    label = _currency_label(currency)
 
     if amount > 0:
-        # Ensure wallet exists first, then enforce freeze check if required
-        wallet = await wallet_col.find_one_and_update(
-            {"authId": auth_oid},
-            {
-                "$setOnInsert": {
-                    "userId": user_oid,
-                    "authId": auth_oid,
-                    "balance": 0,
-                    "isFrozen": False,
-                    "isDeleted": False,
-                    "deletedAt": None,
-                    "createdAt": now,
-                    "updatedAt": now,
-                }
-            },
-            upsert=True,
-            return_document=ReturnDocument.AFTER,
-            session=session,
-        )
-        if not wallet:
-            raise ApiError(status.INTERNAL_SERVER_ERROR, "Unable to initialize wallet")
+        wallet = await ensure_wallet(auth_oid, user_oid, session=session)
         if require_unfrozen and wallet.get("isFrozen"):
             raise ApiError(status.FORBIDDEN, "Wallet is frozen")
 
+        cur_coin, cur_sparks = resolve_wallet_balances(wallet)
+        has_dual = (
+            wallet.get("coinBalance") is not None
+            and wallet.get("sparksBalance") is not None
+        )
+        if has_dual:
+            update_doc: dict[str, Any] = {
+                "$inc": {target_field: amount},
+                "$set": {"updatedAt": now},
+            }
+        else:
+            new_coin = cur_coin + (amount if currency == "COIN" else 0)
+            new_sparks = cur_sparks + (amount if currency == "SPARKS" else 0)
+            update_doc = {
+                "$set": {
+                    "coinBalance": new_coin,
+                    "sparksBalance": new_sparks,
+                    "updatedAt": now,
+                }
+            }
+
         updated_wallet = await wallet_col.find_one_and_update(
             {"_id": wallet["_id"]},
-            {"$inc": {"balance": amount}, "$set": {"updatedAt": now}},
+            update_doc,
             return_document=ReturnDocument.AFTER,
             session=session,
         )
@@ -213,61 +344,109 @@ async def apply_wallet_ledger_mutation(
     else:
         debit = abs(amount)
         if allow_negative:
-            wallet = await wallet_col.find_one_and_update(
-                {"authId": auth_oid},
-                {
-                    "$setOnInsert": {
-                        "userId": user_oid,
-                        "authId": auth_oid,
-                        "balance": 0,
-                        "isFrozen": False,
-                        "isDeleted": False,
-                        "deletedAt": None,
-                        "createdAt": now,
-                        "updatedAt": now,
-                    }
-                },
-                upsert=True,
-                return_document=ReturnDocument.AFTER,
-                session=session,
-            )
-            if not wallet:
-                raise ApiError(status.INTERNAL_SERVER_ERROR, "Unable to initialize wallet")
-            new_bal_preview = int(wallet.get("balance") or 0) - debit
+            wallet = await ensure_wallet(auth_oid, user_oid, session=session)
+            cur_coin, cur_sparks = resolve_wallet_balances(wallet)
+            cur_target = cur_coin if currency == "COIN" else cur_sparks
+            new_target = cur_target - debit
             set_fields: dict[str, Any] = {"updatedAt": now}
-            if freeze_on_shortfall and new_bal_preview < 0:
+            if freeze_on_shortfall and new_target < 0:
                 set_fields["isFrozen"] = True
+                set_fields["freezeReason"] = f"Negative {label} shortfall ({new_target})"
+
+            has_dual = (
+                wallet.get("coinBalance") is not None
+                and wallet.get("sparksBalance") is not None
+            )
+            if has_dual:
+                neg_update: dict[str, Any] = {
+                    "$inc": {target_field: -debit},
+                    "$set": set_fields,
+                }
+            else:
+                set_fields["coinBalance"] = (
+                    cur_coin - debit if currency == "COIN" else cur_coin
+                )
+                set_fields["sparksBalance"] = (
+                    cur_sparks - debit if currency == "SPARKS" else cur_sparks
+                )
+                neg_update = {"$set": set_fields}
+
             updated_wallet = await wallet_col.find_one_and_update(
                 {"_id": wallet["_id"]},
-                {"$inc": {"balance": -debit}, "$set": set_fields},
+                neg_update,
                 return_document=ReturnDocument.AFTER,
                 session=session,
             )
         else:
-            query: dict[str, Any] = {
-                "authId": auth_oid,
-                "balance": {"$gte": debit},
-            }
+            existing_wallet = await wallet_col.find_one(
+                {"authId": auth_oid}, session=session
+            )
+            if not existing_wallet:
+                raise ApiError(
+                    status.BAD_REQUEST,
+                    f"Insufficient {label} balance or wallet frozen",
+                )
+            if require_unfrozen and existing_wallet.get("isFrozen"):
+                raise ApiError(
+                    status.BAD_REQUEST,
+                    f"Insufficient {label} balance or wallet frozen",
+                )
+
+            cur_coin, cur_sparks = resolve_wallet_balances(existing_wallet)
+            cur_target = cur_coin if currency == "COIN" else cur_sparks
+            if cur_target < debit:
+                raise ApiError(
+                    status.BAD_REQUEST,
+                    f"Insufficient {label} balance",
+                )
+
+            has_dual = (
+                existing_wallet.get("coinBalance") is not None
+                and existing_wallet.get("sparksBalance") is not None
+            )
+            query: dict[str, Any] = {"_id": existing_wallet["_id"]}
             if require_unfrozen:
                 query["isFrozen"] = {"$ne": True}
+
+            if has_dual:
+                query[target_field] = {"$gte": debit}
+                pos_update: dict[str, Any] = {
+                    "$inc": {target_field: -debit},
+                    "$set": {"updatedAt": now},
+                }
+            else:
+                pos_update = {
+                    "$set": {
+                        "coinBalance": (
+                            cur_coin - debit if currency == "COIN" else cur_coin
+                        ),
+                        "sparksBalance": (
+                            cur_sparks - debit if currency == "SPARKS" else cur_sparks
+                        ),
+                        "updatedAt": now,
+                    }
+                }
+
             updated_wallet = await wallet_col.find_one_and_update(
                 query,
-                {"$inc": {"balance": -debit}, "$set": {"updatedAt": now}},
+                pos_update,
                 return_document=ReturnDocument.AFTER,
                 session=session,
             )
         if not updated_wallet:
             raise ApiError(
                 status.BAD_REQUEST,
-                f"Insufficient {config.coin.coin_name} balance or wallet frozen",
+                f"Insufficient {label} balance or wallet frozen",
             )
 
+    balance_after = int(updated_wallet.get(target_field) or 0)
     ledger_doc: dict[str, Any] = {
         "userId": user_oid,
         "authId": auth_oid,
+        "currency": currency,
         "type": ledger_type,
         "amount": amount,
-        "balanceAfter": int(updated_wallet["balance"]),
+        "balanceAfter": balance_after,
         "referenceId": reference_id,
         "idempotencyKey": idempotency_key,
         "note": note,

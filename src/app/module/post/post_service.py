@@ -44,6 +44,13 @@ from src.app.module.post.post_utils import (
 from src.app.module.post.post_utils import (
     _parse_limit as _parse_limit,
 )
+from src.app.module.referral.promo_sparks_service import (
+    award_post_comment_sparks,
+    award_post_create_sparks,
+    clawback_promo_rewards_for_comment,
+    clawback_promo_rewards_for_post,
+)
+from src.app.module.referral.referral_service import confirm_referral_if_eligible
 from src.app.module.user.author_sync_service import (
     get_live_author_summaries,
     hydrate_posts_authors,
@@ -82,7 +89,9 @@ async def get_upload_signature() -> dict[str, Any]:
 
 
 async def create_post(
-    user_data: AuthUserPayload, payload: dict[str, Any]
+    user_data: AuthUserPayload,
+    payload: dict[str, Any],
+    ip_address: str = "unknown",
 ) -> dict[str, Any]:
     author_summary = await _resolve_author_summary(user_data)
     post = Post(
@@ -101,9 +110,25 @@ async def create_post(
             await client.unlink(f"feed:foryou:{user_data['authId']}")
         except Exception:
             pass
+    promo_earned = 0
+    try:
+        promo_earned = await award_post_create_sparks(
+            author_auth_id=str(user_data["authId"]),
+            post_id=str(post.id),
+            headline=payload.get("headline"),
+            body=payload["body"],
+            photos=list(payload.get("photos") or []),
+            ip_address=ip_address,
+        )
+    except Exception:
+        promo_earned = 0
     res = _serialize_post(post.model_dump(by_alias=True))
     res["isLiked"] = False
+    res["promoSparksEarned"] = promo_earned
     fire_and_forget(invalidate_activity_summary(str(user_data["authId"])))
+    fire_and_forget(
+        confirm_referral_if_eligible(_oid(user_data["authId"]), "post_create")
+    )
     return res
 
 
@@ -292,6 +317,13 @@ async def delete_post(user_data: AuthUserPayload, post_id: str) -> None:
         {"_id": oid},
         {"$set": {"isDeleted": True, "deletedAt": utcnow(), "updatedAt": utcnow()}},
     )
+    fire_and_forget(
+        clawback_promo_rewards_for_post(
+            str(oid),
+            by_admin=is_moderator,
+            reason="Post removed by moderator" if is_moderator else "Post deleted by user",
+        )
+    )
     fire_and_forget(invalidate_activity_summary(str(existing["authorId"])))
     for url in existing.get("photos") or []:
         fire_and_forget(delete_media(url))
@@ -373,7 +405,10 @@ async def _notify_comment_like(
 
 
 async def add_comment(
-    user_data: AuthUserPayload, post_id: str, payload: dict[str, Any]
+    user_data: AuthUserPayload,
+    post_id: str,
+    payload: dict[str, Any],
+    ip_address: str = "unknown",
 ) -> dict[str, Any]:
     oid = _oid(post_id)
     post_col = Post.get_pymongo_collection()
@@ -464,8 +499,21 @@ async def add_comment(
             )
         )
 
+    promo_earned = 0
+    try:
+        promo_earned = await award_post_comment_sparks(
+            commenter_auth_id=str(author.authId),
+            post_author_auth_id=str(existing["authorId"]),
+            post_id=str(oid),
+            comment_id=str(comment.id),
+            text=payload["text"],
+            ip_address=ip_address,
+        )
+    except Exception:
+        promo_earned = 0
     res = _serialize_comment(comment.model_dump(by_alias=True))
     res["myReaction"] = None
+    res["promoSparksEarned"] = promo_earned
     return res
 
 
@@ -689,6 +737,13 @@ async def delete_comment(
         ],
     )
 
+    fire_and_forget(
+        clawback_promo_rewards_for_comment(
+            str(comment_oid),
+            by_admin=is_moderator,
+            reason="Comment removed by moderator" if is_moderator else "Comment deleted by user",
+        )
+    )
     fire_and_forget(invalidate_activity_summary(str(existing["authorId"])))
     return {
         "_id": str(comment_oid),

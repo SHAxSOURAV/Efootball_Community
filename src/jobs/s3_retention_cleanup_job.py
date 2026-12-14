@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 
 from src.config import config
 from src.util.logger import logger
-from src.util.s3 import get_s3_session, is_s3_configured
+from src.util.s3 import _s3_client_kwargs, get_s3_session, is_s3_configured
 
 
 async def s3_retention_cleanup_job() -> None:
@@ -36,7 +36,7 @@ async def s3_retention_cleanup_job() -> None:
     purged_count = 0
 
     try:
-        async with session.client("s3") as s3:
+        async with session.client("s3", **_s3_client_kwargs()) as s3:
             for prefix, threshold in retention_thresholds.items():
                 paginator = s3.get_paginator("list_objects_v2")
                 async for page in paginator.paginate(Bucket=bucket, Prefix=prefix):

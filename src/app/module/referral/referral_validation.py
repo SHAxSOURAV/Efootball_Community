@@ -46,7 +46,9 @@ class UpdateReferralConfigBody(BaseModel):
     clearDates: bool = False
     referrerRewardSparks: int | None = Field(default=None, ge=0, le=1000)
     inviteeRewardSparks: int | None = Field(default=None, ge=0, le=1000)
-    requireFirstAction: Literal["none", "daily_claim", "giveaway_entry"] | None = None
+    requireFirstAction: Literal[
+        "none", "daily_claim", "giveaway_entry", "post_create"
+    ] | None = None
     maxRewardedPerUserDaily: int | None = Field(default=None, ge=1, le=500)
     maxRewardedPerUserTotal: int | None = Field(default=None, ge=1, le=10000)
     maxSignupsPerDevice: int | None = Field(default=None, ge=1, le=20)
@@ -163,6 +165,44 @@ class RestoreStreak(BaseModel):
     body: RestoreStreakBody
 
 
+class UpdatePromoSparksConfigBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    isEnabled: bool | None = None
+    timezone: str | None = None
+    postCreateRewardSparks: int | None = Field(default=None, ge=0, le=50)
+    maxPostRewardsPerDay: int | None = Field(default=None, ge=0, le=50)
+    commentAuthorRewardSparks: int | None = Field(default=None, ge=0, le=50)
+    commentPostOwnerRewardSparks: int | None = Field(default=None, ge=0, le=50)
+    maxCommentRewardsPerDay: int | None = Field(default=None, ge=0, le=50)
+    likePostOwnerRewardSparks: int | None = Field(default=None, ge=0, le=50)
+    maxLikeRewardsPerDay: int | None = Field(default=None, ge=0, le=100)
+    dailyCapSparks: int | None = Field(default=None, ge=0, le=200)
+    maxRewardsPerPostLifetime: int | None = Field(default=None, ge=0, le=200)
+    minPostChars: int | None = Field(default=None, ge=0, le=500)
+    minCommentChars: int | None = Field(default=None, ge=1, le=200)
+    commentCooldownSeconds: int | None = Field(default=None, ge=0, le=3600)
+    maxPairInteractionsDaily: int | None = Field(default=None, ge=1, le=20)
+    blockSameDeviceOrIp: bool | None = None
+    clawbackWindowHours: int | None = Field(default=None, ge=0, le=720)
+
+    @field_validator("timezone")
+    @classmethod
+    def check_promo_tz(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        try:
+            ZoneInfo(cleaned)
+        except Exception as exc:
+            raise ValueError(f"Invalid IANA timezone: {cleaned}") from exc
+        return cleaned
+
+
+class UpdatePromoSparksConfig(BaseModel):
+    body: UpdatePromoSparksConfigBody
+
+
 class ReferralValidation:
     claim_daily_bonus = ClaimDailyBonus
     update_referral_config = UpdateReferralConfig
@@ -170,3 +210,4 @@ class ReferralValidation:
     clawback_referral = ClawbackReferral
     update_daily_bonus_config = UpdateDailyBonusConfig
     restore_streak = RestoreStreak
+    update_promo_config = UpdatePromoSparksConfig

@@ -10,6 +10,11 @@ from src.app.module.referral.daily_bonus_service import (
     claim_daily_bonus,
     get_daily_bonus_status,
 )
+from src.app.module.referral.promo_sparks_service import (
+    admin_get_promo_config_with_stats,
+    admin_update_promo_config,
+    get_user_promo_status,
+)
 from src.app.module.referral.referral_service import (
     admin_add_blocked_domain,
     admin_approve_referral,
@@ -238,10 +243,54 @@ async def admin_restore_streak(request: Request) -> JSONResponse:
     )
 
 
+@catch_async
+async def get_promo_status(request: Request) -> JSONResponse:
+    user = get_user(request)
+    assert user is not None
+    result = await get_user_promo_status(str(user["authId"]))
+    return send_response(
+        {
+            "statusCode": status.OK,
+            "success": True,
+            "message": "Home promo Sparks status retrieved",
+            "data": result,
+        }
+    )
+
+
+@catch_async
+async def admin_get_promo_cfg(request: Request) -> JSONResponse:
+    result = await admin_get_promo_config_with_stats()
+    return send_response(
+        {
+            "statusCode": status.OK,
+            "success": True,
+            "message": "Promo Sparks config fetched",
+            "data": result,
+        }
+    )
+
+
+@catch_async
+async def admin_patch_promo_cfg(request: Request) -> JSONResponse:
+    admin = get_user(request)
+    assert admin is not None
+    result = await admin_update_promo_config(admin, await get_body(request))
+    return send_response(
+        {
+            "statusCode": status.OK,
+            "success": True,
+            "message": "Promo Sparks config updated",
+            "data": result,
+        }
+    )
+
+
 class ReferralController:
     get_referral_me = staticmethod(get_referral_me)
     get_daily_bonus = staticmethod(get_daily_bonus)
     post_claim_daily_bonus = staticmethod(post_claim_daily_bonus)
+    get_promo_status = staticmethod(get_promo_status)
     admin_get_referral_cfg = staticmethod(admin_get_referral_cfg)
     admin_patch_referral_cfg = staticmethod(admin_patch_referral_cfg)
     admin_referrals_list = staticmethod(admin_referrals_list)
@@ -253,3 +302,5 @@ class ReferralController:
     admin_get_daily_bonus_cfg = staticmethod(admin_get_daily_bonus_cfg)
     admin_patch_daily_bonus_cfg = staticmethod(admin_patch_daily_bonus_cfg)
     admin_restore_streak = staticmethod(admin_restore_streak)
+    admin_get_promo_cfg = staticmethod(admin_get_promo_cfg)
+    admin_patch_promo_cfg = staticmethod(admin_patch_promo_cfg)

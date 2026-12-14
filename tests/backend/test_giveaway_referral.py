@@ -181,7 +181,7 @@ def test_giveaway_validation_single_entry_and_dates() -> None:
             "body": {
                 "title": "Single Entry Epic Pack",
                 "prizeSummary": "1000 Coins",
-                "entryPriceSparks": 1,
+                "entryPriceSparks": 10,
                 "maxEntriesPerUser": 1,
                 "maxEntriesPerRequest": 50,
                 "startAt": now.isoformat(),
@@ -191,6 +191,38 @@ def test_giveaway_validation_single_entry_and_dates() -> None:
     )
     assert parsed.body.maxEntriesPerUser == 1
     assert parsed.body.maxEntriesPerRequest == 1
+    assert parsed.body.entryPriceCoins == 1
+
+    # Non-multiple of 10 Sparks in sparks_and_coin mode is rejected
+    with pytest.raises(ValidationError):
+        GiveawayValidation.create_giveaway.model_validate(
+            {
+                "body": {
+                    "title": "Bad Sparks Price",
+                    "prizeSummary": "Prize",
+                    "entryPriceSparks": 5,
+                    "startAt": now.isoformat(),
+                    "endAt": (now + timedelta(days=2)).isoformat(),
+                }
+            }
+        )
+
+    # COIN-only giveaway zeroes Sparks price and requires entryPriceCoins >= 1
+    coin_only = GiveawayValidation.create_giveaway.model_validate(
+        {
+            "body": {
+                "title": "VIP COIN Giveaway",
+                "prizeSummary": "5000 Coins",
+                "currencyMode": "coin_only",
+                "entryPriceCoins": 2,
+                "startAt": now.isoformat(),
+                "endAt": (now + timedelta(days=2)).isoformat(),
+            }
+        }
+    )
+    assert coin_only.body.currencyMode == "coin_only"
+    assert coin_only.body.entryPriceCoins == 2
+    assert coin_only.body.entryPriceSparks == 0
 
     with pytest.raises(ValidationError):
         GiveawayValidation.create_giveaway.model_validate(
@@ -386,7 +418,7 @@ async def test_giveaway_idempotency_replay_returns_existing_without_recharging(
     entry_col = MagicMock()
     entry_col.find_one = AsyncMock(return_value=existing_entry)
     wallet_col = MagicMock()
-    wallet_col.find_one = AsyncMock(return_value={"balance": 40})
+    wallet_col.find_one = AsyncMock(return_value={"coinBalance": 3, "sparksBalance": 40})
 
     monkeypatch.setattr(
         giveaway_entry_service.GiveawayEntry,
@@ -414,7 +446,8 @@ async def test_giveaway_idempotency_replay_returns_existing_without_recharging(
         "ua",
     )
     assert res["replayed"] is True
-    assert res["walletBalance"] == 40
+    assert res["coinBalance"] == 3
+    assert res["sparksBalance"] == 40
     assert ledger_mock.await_count == 0
 
 
@@ -697,3 +730,95 @@ async def test_giveaway_publish_and_lifecycle_trigger_launch_broadcast(
 
     await giveaway_entry_service.sync_giveaway_lifecycle_statuses()
     assert pending_mock.call_count == 1
+
+
+@pytest.mark.asyncio
+async def test_coin_only_giveaway_blocks_sparks_and_debits_coin(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    auth_oid = ObjectId()
+    user_oid = ObjectId()
+    gid = ObjectId()
+    now = datetime.now(UTC)
+
+    g_doc = {
+        "_id": gid,
+        "title": "COIN Exclusive",
+        "status": "active",
+        "currencyMode": "coin_only",
+        "entryPriceSparks": 0,
+        "entryPriceCoins": 2,
+        "maxEntriesPerUser": 5,
+        "maxEntriesPerRequest": 5,
+        "requireVerifiedEmail": True,
+        "minAccountAgeHours": 0,
+        "startAt": now - timedelta(hours=1),
+        "endAt": now + timedelta(hours=2),
+    }
+
+    g_col = MagicMock()
+    g_col.find_one = AsyncMock(return_value=g_doc)
+    g_col.find_one_and_update = AsyncMock(return_value={"nextTicketSeq": 1})
+
+    entry_col = MagicMock()
+    entry_col.find_one = AsyncMock(return_value=None)
+    entry_cursor = MagicMock()
+    entry_cursor.to_list = AsyncMock(return_value=[])
+    entry_col.find = MagicMock(return_value=entry_cursor)
+    entry_col.insert_one = AsyncMock(return_value=MagicMock(inserted_id=ObjectId()))
+
+    auth_col = MagicMock()
+    auth_col.find_one = AsyncMock(
+        return_value={"_id": auth_oid, "isActive": True, "isBlocked": False, "isDeleted": False}
+    )
+    wallet_col = MagicMock()
+    wallet_col.find_one = AsyncMock(return_value={"coinBalance": 6, "sparksBalance": 50})
+
+    ledger_calls: list[dict[str, object]] = []
+
+    async def _fake_ledger(**kwargs: object) -> tuple[dict[str, object], bool]:
+        ledger_calls.append(kwargs)
+        return ({"_id": ObjectId(), "balanceAfter": 6}, True)
+
+    monkeypatch.setattr(
+        giveaway_entry_service.Giveaway, "get_pymongo_collection", staticmethod(lambda: g_col)
+    )
+    monkeypatch.setattr(
+        giveaway_entry_service.GiveawayEntry,
+        "get_pymongo_collection",
+        staticmethod(lambda: entry_col),
+    )
+    monkeypatch.setattr(
+        giveaway_entry_service.Auth, "get_pymongo_collection", staticmethod(lambda: auth_col)
+    )
+    monkeypatch.setattr(
+        giveaway_entry_service.Wallet, "get_pymongo_collection", staticmethod(lambda: wallet_col)
+    )
+    monkeypatch.setattr(
+        giveaway_entry_service, "apply_wallet_ledger_mutation", _fake_ledger
+    )
+    monkeypatch.setattr(
+        giveaway_entry_service, "run_in_transaction", AsyncMock(side_effect=_fake_tx)
+    )
+
+    with pytest.raises(ApiError, match="only accepts"):
+        await giveaway_entry_service.enter_giveaway(
+            {"authId": str(auth_oid), "userId": str(user_oid), "role": "USER"},
+            str(gid),
+            {"entryCount": 2, "payWith": "SPARKS", "idempotencyKey": "idem-coin-only-1"},
+            "1.1.1.1",
+            "ua",
+        )
+
+    res = await giveaway_entry_service.enter_giveaway(
+        {"authId": str(auth_oid), "userId": str(user_oid), "role": "USER"},
+        str(gid),
+        {"entryCount": 2, "payWith": "COIN", "idempotencyKey": "idem-coin-only-2"},
+        "1.1.1.1",
+        "ua",
+    )
+    assert res["coinBalance"] == 6
+    assert res["sparksBalance"] == 50
+    assert len(ledger_calls) == 1
+    assert ledger_calls[0]["currency"] == "COIN"
+    assert ledger_calls[0]["amount"] == -4

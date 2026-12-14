@@ -24,6 +24,7 @@ from src.app.module.user.user_model import User
 from src.app.module.wallet.wallet_ledger_service import (
     apply_wallet_ledger_mutation,
     get_active_coin_ban_for_auth,
+    resolve_wallet_balances,
     run_in_transaction,
 )
 from src.app.module.wallet.wallet_model import Wallet
@@ -219,10 +220,19 @@ async def list_user_giveaways(
         _get_user_entry_counts(auth_oid, gids),
         _get_public_winners_map(gids),
         Wallet.get_pymongo_collection().find_one(
-            {"authId": auth_oid}, {"balance": 1, "isFrozen": 1}
+            {"authId": auth_oid},
+            {
+                "coinBalance": 1,
+                "sparksBalance": 1,
+                "balance": 1,
+                "withdrawableBalance": 1,
+                "bonusBalance": 1,
+                "isFrozen": 1,
+            },
         ),
     )
 
+    coin_bal, sparks_bal = resolve_wallet_balances(wallet)
     items = []
     for d in docs:
         gid = str(d["_id"])
@@ -239,7 +249,10 @@ async def list_user_giveaways(
         "data": items,
         "meta": {
             "coinName": config.coin.coin_name,
-            "walletBalance": int((wallet or {}).get("balance") or 0),
+            "sparksName": config.coin.sparks_name,
+            "sparksPerCoin": config.coin.sparks_per_coin,
+            "coinBalance": coin_bal,
+            "sparksBalance": sparks_bal,
             "officialRulesNotice": OFFICIAL_RULES_NOTICE,
         },
     }
@@ -271,12 +284,14 @@ async def get_user_giveaway_detail(
     )
 
     my_entries_count = sum(int(e["entryCount"]) for e in my_entries_docs)
-    my_sparks_spent = sum(int(e["totalCostSparks"]) for e in my_entries_docs)
+    my_sparks_spent = sum(int(e.get("totalCostSparks") or 0) for e in my_entries_docs)
+    my_coins_spent = sum(int(e.get("totalCostCoins") or 0) for e in my_entries_docs)
     winners = winners_map.get(str(giveaway_oid), [])
 
     item = serialize(doc)
     item["myEntries"] = my_entries_count
     item["myTotalCostSparks"] = my_sparks_spent
+    item["myTotalCostCoins"] = my_coins_spent
     item["myTickets"] = [
         serialize(
             {
@@ -284,7 +299,10 @@ async def get_user_giveaway_detail(
                 "entryCount": e["entryCount"],
                 "ticketStart": e["ticketStart"],
                 "ticketEnd": e["ticketEnd"],
-                "totalCostSparks": e["totalCostSparks"],
+                "paidCurrency": e.get("paidCurrency"),
+                "paidAmount": e.get("paidAmount") or e.get("totalCostSparks") or 0,
+                "totalCostSparks": e.get("totalCostSparks") or 0,
+                "totalCostCoins": e.get("totalCostCoins") or 0,
                 "createdAt": e["createdAt"],
             }
         )
@@ -314,6 +332,7 @@ async def enter_giveaway(
     user_oid = _oid(user_data["userId"], "userId")
     giveaway_oid = _oid(giveaway_id, "giveaway ID")
     entry_count = int(payload["entryCount"])
+    pay_with = str(payload.get("payWith") or "SPARKS").upper()
     idem_key = str(payload["idempotencyKey"])
     device_id = payload.get("deviceId")
     user_efootball_id = payload.get("userEfootballId")
@@ -340,11 +359,21 @@ async def enter_giveaway(
             )
             if replay:
                 wallet = await Wallet.get_pymongo_collection().find_one(
-                    {"authId": auth_oid}, {"balance": 1}, session=session
+                    {"authId": auth_oid},
+                    {
+                        "coinBalance": 1,
+                        "sparksBalance": 1,
+                        "balance": 1,
+                        "withdrawableBalance": 1,
+                        "bonusBalance": 1,
+                    },
+                    session=session,
                 )
+                c_bal, s_bal = resolve_wallet_balances(wallet)
                 return {
                     "entry": serialize(replay),
-                    "walletBalance": int((wallet or {}).get("balance") or 0),
+                    "coinBalance": c_bal,
+                    "sparksBalance": s_bal,
                     "replayed": True,
                 }
 
@@ -434,28 +463,72 @@ async def enter_giveaway(
                         f"Entry limit reached ({cap} max per user, {remaining} remaining)",
                     )
 
-            # 5. Debit Sparks (or check ban if free giveaway)
-            price_snapshot = int(giveaway.get("entryPriceSparks") or 0)
-            total_cost = entry_count * price_snapshot
-            ledger_id_str: str | None = None
-            new_balance = 0
+            # 5. Debit selected currency (COIN or Sparks) or check ban if free giveaway
+            sparks_per_coin = max(1, config.coin.sparks_per_coin)
+            currency_mode = str(giveaway.get("currencyMode") or "sparks_and_coin")
+            price_sparks = int(giveaway.get("entryPriceSparks") or 0)
+            raw_price_coins = giveaway.get("entryPriceCoins")
+            if raw_price_coins is not None:
+                price_coins = int(raw_price_coins)
+            elif price_sparks > 0 and price_sparks % sparks_per_coin == 0:
+                price_coins = price_sparks // sparks_per_coin
+            else:
+                price_coins = 0
 
-            if total_cost > 0:
+            is_free = (currency_mode == "sparks_and_coin" and price_sparks == 0) or (
+                currency_mode == "coin_only" and price_coins == 0
+            )
+
+            ledger_id_str: str | None = None
+            paid_currency: str | None = None
+            unit_price = 0
+            total_cost = 0
+            total_cost_sparks = 0
+            total_cost_coins = 0
+
+            if not is_free:
+                if currency_mode == "coin_only":
+                    if pay_with != "COIN":
+                        raise ApiError(
+                            status.BAD_REQUEST,
+                            f"This giveaway only accepts {config.coin.coin_name}",
+                        )
+                    paid_currency = "COIN"
+                    unit_price = price_coins
+                else:
+                    if pay_with == "COIN":
+                        if price_coins <= 0:
+                            raise ApiError(
+                                status.BAD_REQUEST,
+                                f"This legacy giveaway only accepts {config.coin.sparks_name}",
+                            )
+                        paid_currency = "COIN"
+                        unit_price = price_coins
+                    else:
+                        paid_currency = "SPARKS"
+                        unit_price = price_sparks
+
+                total_cost = entry_count * unit_price
+                if paid_currency == "COIN":
+                    total_cost_coins = total_cost
+                else:
+                    total_cost_sparks = total_cost
+
                 ledger_doc, _ = await apply_wallet_ledger_mutation(
                     auth_oid=auth_oid,
                     user_oid=user_oid,
                     ledger_type="GIVEAWAY_ENTRY",
+                    currency="COIN" if paid_currency == "COIN" else "SPARKS",
                     amount=-total_cost,
                     reference_id=str(giveaway_oid),
                     idempotency_key=f"giveaway:{giveaway_oid}:{idem_key}",
-                    note=f"Giveaway entry x{entry_count}: {giveaway.get('title', '')}",
+                    note=f"Giveaway entry x{entry_count} ({paid_currency}): {giveaway.get('title', '')}",
                     device_id=device_id,
                     check_ban=True,
                     require_unfrozen=True,
                     session=session,
                 )
                 ledger_id_str = str(ledger_doc["_id"])
-                new_balance = int(ledger_doc["balanceAfter"])
             else:
                 ban = await get_active_coin_ban_for_auth(
                     auth_oid, device_id, session=session
@@ -465,10 +538,19 @@ async def enter_giveaway(
                         status.FORBIDDEN,
                         f"Wallet access suspended: {ban.get('reason', 'Policy violation')}",
                     )
-                wallet = await Wallet.get_pymongo_collection().find_one(
-                    {"authId": auth_oid}, {"balance": 1}, session=session
-                )
-                new_balance = int((wallet or {}).get("balance") or 0)
+
+            wallet_after = await Wallet.get_pymongo_collection().find_one(
+                {"authId": auth_oid},
+                {
+                    "coinBalance": 1,
+                    "sparksBalance": 1,
+                    "balance": 1,
+                    "withdrawableBalance": 1,
+                    "bonusBalance": 1,
+                },
+                session=session,
+            )
+            coin_bal, sparks_bal = resolve_wallet_balances(wallet_after)
 
             # 6. Atomically allocate contiguous ticket sequence on Giveaway
             prev_giveaway = await Giveaway.get_pymongo_collection().find_one_and_update(
@@ -482,7 +564,8 @@ async def enter_giveaway(
                     "$inc": {
                         "nextTicketSeq": entry_count,
                         "totalEntries": entry_count,
-                        "totalSparksSpent": total_cost,
+                        "totalSparksSpent": total_cost_sparks,
+                        "totalCoinsSpent": total_cost_coins,
                         "uniqueParticipants": 1 if existing_count == 0 else 0,
                     },
                     "$set": {"status": "active", "updatedAt": now},
@@ -503,8 +586,11 @@ async def enter_giveaway(
                 "authId": auth_oid,
                 "userId": user_oid,
                 "entryCount": entry_count,
-                "pricePerEntrySnapshot": price_snapshot,
-                "totalCostSparks": total_cost,
+                "pricePerEntrySnapshot": unit_price,
+                "paidCurrency": paid_currency,
+                "paidAmount": total_cost,
+                "totalCostSparks": total_cost_sparks,
+                "totalCostCoins": total_cost_coins,
                 "ticketStart": ticket_start,
                 "ticketEnd": ticket_end,
                 "userEfootballId": user_efootball_id,
@@ -536,7 +622,8 @@ async def enter_giveaway(
                 if replay_after:
                     return {
                         "entry": serialize(replay_after),
-                        "walletBalance": new_balance,
+                        "coinBalance": coin_bal,
+                        "sparksBalance": sparks_bal,
                         "replayed": True,
                     }
                 raise
@@ -544,7 +631,8 @@ async def enter_giveaway(
             return {
                 "entry": serialize(entry_doc),
                 "myEntries": existing_count + entry_count,
-                "walletBalance": new_balance,
+                "coinBalance": coin_bal,
+                "sparksBalance": sparks_bal,
                 "officialRulesNotice": OFFICIAL_RULES_NOTICE,
                 "replayed": False,
             }

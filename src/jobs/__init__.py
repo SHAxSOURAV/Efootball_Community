@@ -19,6 +19,9 @@ from src.app.module.giveaway.giveaway_draw_service import (
 from src.app.module.giveaway.giveaway_entry_service import (
     sync_giveaway_lifecycle_statuses,
 )
+from src.app.module.marketplace.marketplace_resolution_service import (
+    auto_release_overdue_orders,
+)
 from src.app.module.wallet.wallet_service import (
     expire_stale_topups,
     reconcile_wallets_and_ledgers,
@@ -87,6 +90,13 @@ async def _giveaway_lifecycle_tick() -> None:
         logger.error(f"Error during giveaway lifecycle tick: {error}")
 
 
+async def _marketplace_escrow_tick() -> None:
+    try:
+        await auto_release_overdue_orders()
+    except Exception as error:
+        logger.error(f"Error during marketplace 10h auto-release tick: {error}")
+
+
 def start_jobs() -> None:
     """Called after the DB connection is established, so importing app modules
     (e.g. in tests) never starts background jobs."""
@@ -107,6 +117,10 @@ def start_jobs() -> None:
     # Transition scheduled/active/ended giveaways, auto-draw ended winners, and expire 72h claims
     scheduler.add_job(
         _giveaway_lifecycle_tick, IntervalTrigger(seconds=15)
+    )
+    # Release escrow coins automatically 10h after seller delivery if buyer has not responded
+    scheduler.add_job(
+        _marketplace_escrow_tick, IntervalTrigger(minutes=2)
     )
     scheduler.start()
 

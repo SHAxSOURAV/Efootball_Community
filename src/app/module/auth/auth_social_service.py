@@ -44,11 +44,12 @@ async def _handle_social_login(
     raw_email = profile.get("email")
     email = raw_email.strip().lower() if raw_email else None
     raw_name = profile.get("name")
-    name = (
-        strip_emojis(raw_name)
+    cleaned_oauth_name = (
+        strip_emojis(raw_name)[:24].strip()
         if isinstance(raw_name, str) and raw_name.strip()
         else None
     )
+    name = cleaned_oauth_name or None
     picture = profile.get("picture")
     google_id = profile.get("googleId")
     apple_id = profile.get("appleId")
@@ -67,6 +68,13 @@ async def _handle_social_login(
     if auth:
         if auth.isBlocked:
             raise ApiError(status.FORBIDDEN, "You are blocked. Contact support")
+
+        if auth.role in (EnumUserRole.ADMIN, EnumUserRole.SUPER_ADMIN):
+            raise ApiError(
+                status.FORBIDDEN,
+                "Admin accounts cannot sign in to the mobile app. Please use the admin dashboard.",
+                code="ADMIN_APP_LOGIN_BLOCKED",
+            )
 
         was_soft_deleted = bool(getattr(auth, "isDeleted", False))
         now = datetime.now(UTC)
@@ -123,9 +131,11 @@ async def _handle_social_login(
 
         detail = await _account_detail(auth)
         if not detail:
-            fallback_name = auth.name or (
-                name or (auth.email.split("@")[0] if auth.email else "User")
-            )
+            fallback_name = (
+                auth.name
+                or name
+                or (auth.email.split("@")[0][:24].strip() if auth.email else "User")
+            )[:24].strip() or "User"
             user_doc = User(
                 authId=auth.id,
                 name=fallback_name,
@@ -142,7 +152,7 @@ async def _handle_social_login(
             )
 
         canonical_email = await validate_signup_email_guard(email)
-        resolved_name = name or email.split("@")[0]
+        resolved_name = (name or email.split("@")[0])[:24].strip() or "User"
         auth = Auth(
             name=resolved_name,
             email=email,

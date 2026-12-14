@@ -8,6 +8,9 @@ from beanie import PydanticObjectId
 
 from src.util.base_document import TimestampedDocument
 
+GiveawayCurrencyMode = Literal["sparks_and_coin", "coin_only"]
+GiveawayPayCurrency = Literal["SPARKS", "COIN"]
+
 GiveawayStatus = Literal[
     "draft",
     "scheduled",
@@ -36,7 +39,9 @@ class Giveaway(TimestampedDocument):
     prizeSummary: str
     efootballId: str | None = None
     gameplanScreenshot: str | None = None
-    entryPriceSparks: int = 1
+    currencyMode: GiveawayCurrencyMode = "sparks_and_coin"
+    entryPriceSparks: int = 10
+    entryPriceCoins: int = 1
     maxEntriesPerUser: int | None = None
     maxEntriesPerRequest: int = 100
     winnerCount: int = 1
@@ -53,6 +58,7 @@ class Giveaway(TimestampedDocument):
     totalEntries: int = 0
     uniqueParticipants: int = 0
     totalSparksSpent: int = 0
+    totalCoinsSpent: int = 0
     nextTicketSeq: int = 1
     entriesFreezeHash: str | None = None
     launchNotifSentAt: datetime | None = None
@@ -84,7 +90,12 @@ class GiveawayEntry(TimestampedDocument):
     userId: PydanticObjectId
     entryCount: int
     pricePerEntrySnapshot: int
-    totalCostSparks: int
+    paidCurrency: GiveawayPayCurrency | None = None
+    paidAmount: int = 0
+    totalCostSparks: int = 0
+    totalCostCoins: int = 0
+    bonusSparksUsed: int = 0
+    withdrawableSparksUsed: int = 0
     ticketStart: int
     ticketEnd: int
     userEfootballId: str | None = None

@@ -6,6 +6,7 @@ mismatch.
 
 import sys
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
@@ -90,23 +91,37 @@ class EnvSchema(BaseSettings):
     AWS_SECRET_ACCESS_KEY: str | None = None
     AWS_REGION: str = "eu-north-1"
     AWS_S3_BUCKET_NAME: str | None = None
+    S3_ENDPOINT_URL: str | None = None
+    S3_PUBLIC_URL: str | None = None
 
     S3_RETENTION_TEMP_DAYS: int = 2
     S3_RETENTION_CHAT_DAYS: int = 180
     S3_RETENTION_DOCUMENT_DAYS: int = 365
 
-    COIN_NAME: str = "Sparks"
-    COINS_PER_BDT: int = 1
+    COIN_NAME: str = "COIN"
+    SPARKS_NAME: str = "Sparks"
+    BDT_PER_COIN: int = 1
+    SPARKS_PER_COIN: int = 10
     BKASH_MERCHANT_NUMBER: str = ""
     MIN_TOPUP_BDT: int = 50
     MAX_TOPUP_BDT: int = 25000
-    MAX_APPROVED_COINS: int = 100000
+    MAX_APPROVED_COINS: int = 25000
     TOPUP_PENDING_EXPIRY_HOURS: int = 72
+    MIN_WITHDRAW_BDT: int = 100
+    MAX_WITHDRAW_BDT: int = 25000
+    WITHDRAW_FEE_PERCENT: int = 2
+    WITHDRAW_LAUNCH_AT_ISO: str = "2027-01-01T00:00:00+06:00"
     TRUSTED_PROXY_COUNT: int = 1
 
     ACK_BLOCKING_ENABLED: bool = True
     ACK_REMINDER_COOLDOWN_SECONDS: int = 900
     ACK_REMINDER_BATCH_SIZE: int = 500
+
+    TYPESENSE_ENABLED: bool = False
+    TYPESENSE_HOST: str = "localhost"
+    TYPESENSE_PORT: int = 8108
+    TYPESENSE_PROTOCOL: Literal["http", "https"] = "http"
+    TYPESENSE_API_KEY: str | None = None
 
 
 try:
@@ -218,18 +233,26 @@ class AwsS3Config:
     secret_access_key: str | None
     region: str
     bucket_name: str | None
+    endpoint_url: str | None
+    public_url: str | None
     retention: S3RetentionConfig
 
 
 @dataclass(frozen=True)
 class CoinConfig:
     coin_name: str
-    coins_per_bdt: int
+    sparks_name: str
+    bdt_per_coin: int
+    sparks_per_coin: int
     bkash_number: str
     min_topup_bdt: int
     max_topup_bdt: int
     max_approved_coins: int
     pending_expiry_hours: int
+    min_withdraw_bdt: int
+    max_withdraw_bdt: int
+    withdraw_fee_percent: int
+    withdraw_launch_at: datetime
     trusted_proxy_count: int
 
 
@@ -238,6 +261,15 @@ class AnnouncementConfig:
     blocking_enabled: bool
     reminder_cooldown_seconds: int
     reminder_batch_size: int
+
+
+@dataclass(frozen=True)
+class TypesenseConfig:
+    enabled: bool
+    host: str
+    port: int
+    protocol: Literal["http", "https"]
+    api_key: str | None
 
 
 @dataclass(frozen=True)
@@ -264,6 +296,7 @@ class Config:
     s3: AwsS3Config
     coin: CoinConfig
     announcement: AnnouncementConfig
+    typesense: TypesenseConfig
     sentry_dsn: str | None = None
 
 
@@ -279,6 +312,18 @@ if env.CLOUDINARY_URL and env.CLOUDINARY_URL.startswith("cloudinary://"):
         _c_name = _c_name or _parsed.hostname
     except Exception:
         pass
+
+def _parse_iso_utc(raw: str, default_iso: str) -> datetime:
+    for candidate in (raw, default_iso):
+        try:
+            dt = datetime.fromisoformat(candidate)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=UTC)
+            return dt.astimezone(UTC)
+        except Exception:
+            continue
+    return datetime(2027, 1, 1, 0, 0, 0, tzinfo=UTC)
+
 
 # Shape kept identical to the TypeScript config so consumers are unaffected
 config = Config(
@@ -349,6 +394,8 @@ config = Config(
         secret_access_key=env.AWS_SECRET_ACCESS_KEY,
         region=env.AWS_REGION,
         bucket_name=env.AWS_S3_BUCKET_NAME,
+        endpoint_url=env.S3_ENDPOINT_URL.strip() if env.S3_ENDPOINT_URL else None,
+        public_url=env.S3_PUBLIC_URL.rstrip("/") if env.S3_PUBLIC_URL else None,
         retention=S3RetentionConfig(
             temp_days=env.S3_RETENTION_TEMP_DAYS,
             chat_days=env.S3_RETENTION_CHAT_DAYS,
@@ -357,18 +404,37 @@ config = Config(
     ),
     sentry_dsn=env.SENTRY_DSN,
     coin=CoinConfig(
-        coin_name=env.COIN_NAME,
-        coins_per_bdt=max(1, env.COINS_PER_BDT),
+        coin_name=(
+            "COIN"
+            if not env.COIN_NAME.strip() or env.COIN_NAME.strip().lower() == "sparks"
+            else env.COIN_NAME.strip()
+        ),
+        sparks_name=env.SPARKS_NAME.strip() or "Sparks",
+        bdt_per_coin=max(1, env.BDT_PER_COIN),
+        sparks_per_coin=max(1, env.SPARKS_PER_COIN),
         bkash_number=env.BKASH_MERCHANT_NUMBER,
-        min_topup_bdt=max(1, env.MIN_TOPUP_BDT),
+        min_topup_bdt=max(10, env.MIN_TOPUP_BDT),
         max_topup_bdt=max(100, env.MAX_TOPUP_BDT),
-        max_approved_coins=max(1000, env.MAX_APPROVED_COINS),
+        max_approved_coins=max(100, env.MAX_APPROVED_COINS),
         pending_expiry_hours=max(1, env.TOPUP_PENDING_EXPIRY_HOURS),
+        min_withdraw_bdt=max(10, env.MIN_WITHDRAW_BDT),
+        max_withdraw_bdt=max(100, env.MAX_WITHDRAW_BDT),
+        withdraw_fee_percent=max(0, min(50, env.WITHDRAW_FEE_PERCENT)),
+        withdraw_launch_at=_parse_iso_utc(
+            env.WITHDRAW_LAUNCH_AT_ISO, "2027-01-01T00:00:00+06:00"
+        ),
         trusted_proxy_count=max(0, env.TRUSTED_PROXY_COUNT),
     ),
     announcement=AnnouncementConfig(
         blocking_enabled=env.ACK_BLOCKING_ENABLED,
         reminder_cooldown_seconds=max(30, env.ACK_REMINDER_COOLDOWN_SECONDS),
         reminder_batch_size=max(50, min(2000, env.ACK_REMINDER_BATCH_SIZE)),
+    ),
+    typesense=TypesenseConfig(
+        enabled=env.TYPESENSE_ENABLED,
+        host=env.TYPESENSE_HOST.strip() or "localhost",
+        port=env.TYPESENSE_PORT,
+        protocol=env.TYPESENSE_PROTOCOL,
+        api_key=env.TYPESENSE_API_KEY.strip() if env.TYPESENSE_API_KEY else None,
     ),
 )

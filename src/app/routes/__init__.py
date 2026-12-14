@@ -25,6 +25,12 @@ from src.app.module.legal.legal_routes import (
     api_router as legal_routes,
 )
 from src.app.module.manage.manage_routes import router as manage_routes
+from src.app.module.marketplace.marketplace_routes import (
+    admin_router as marketplace_admin_routes,
+)
+from src.app.module.marketplace.marketplace_routes import (
+    router as marketplace_routes,
+)
 from src.app.module.notification.notification_routes import (
     router as notification_routes,
 )
@@ -35,6 +41,12 @@ from src.app.module.referral.referral_routes import (
 )
 from src.app.module.referral.referral_routes import (
     router as referral_routes,
+)
+from src.app.module.release.release_routes import (
+    admin_router as release_admin_routes,
+)
+from src.app.module.release.release_routes import (
+    api_router as release_routes,
 )
 from src.app.module.review.review_routes import router as review_routes
 from src.app.module.room.room_routes import router as room_routes
@@ -59,7 +71,11 @@ module_routes: list[dict[str, Any]] = [
     {"path": "/admin/coins", "route": wallet_admin_routes},
     {"path": "/admin/giveaways", "route": giveaway_admin_routes},
     {"path": "/admin/rewards", "route": referral_admin_routes},
+    {"path": "/admin/releases", "route": release_admin_routes},
+    {"path": "/admin/marketplace", "route": marketplace_admin_routes},
     {"path": "/admin", "route": admin_routes},
+    {"path": "/marketplace", "route": marketplace_routes},
+    {"path": "/app-version", "route": release_routes},
     {"path": "/announcements", "route": announcement_routes},
     {"path": "/giveaways", "route": giveaway_routes},
     {"path": "/rewards", "route": referral_routes},

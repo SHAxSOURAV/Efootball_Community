@@ -5,6 +5,9 @@ from functools import partial
 
 import uvicorn
 
+from src.app.module.marketplace.marketplace_search_service import (
+    close_typesense_client,
+)
 from src.config import config
 from src.connection.connect_db import connect_db, disconnect_db
 from src.connection.connect_redis import connect_redis, disconnect_redis
@@ -38,6 +41,7 @@ async def shutdown(exit_code: int, reason: str) -> None:
             _server.should_exit = True
         await disconnect_redis()
         await disconnect_db()
+        await close_typesense_client()
         logger.info("Shutdown complete")
     except Exception as error:
         error_logger.error(f"Error during shutdown: {error}")
@@ -50,8 +54,6 @@ def _force_exit(exit_code: int) -> None:
     error_logger.error("Forced shutdown after timeout")
     import os
 
-import utils.transport
-import utils.session
     os._exit(exit_code)
 
 
@@ -107,6 +109,7 @@ async def main() -> None:
         stop_jobs()
         await disconnect_redis()
         await disconnect_db()
+        await close_typesense_client()
 
 
 if __name__ == "__main__":
